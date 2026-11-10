@@ -1,0 +1,20 @@
+import mongoose, {Schema, model} from "mongoose";
+import type { InferSchemaType } from "mongoose";
+
+
+export const algorithmSchema = new Schema({
+    topic_id: { type: Schema.Types.ObjectId, ref: 'Topic', required: true }, 
+    name: { type: String, required: true },
+    slug: { type: String, required: true, unique: true }, 
+    summary: { type: String, required: true },
+    pseudocode: { type: String, required: true },
+    time_best: { type: String, required: true },
+    time_average: { type: String, required: true },
+    time_worst: { type: String, required: true },
+    space_complexity: { type: String, required: true },
+    difficulty: { type: String, enum: ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'], required: true },
+    max_input_size: { type: Number, required: true },
+    is_published: { type: Boolean, required: true }
+});
+
+export const Algorithm = mongoose.models.Algorithm || model<InferSchemaType<typeof algorithmSchema>>('Algorithm', algorithmSchema)

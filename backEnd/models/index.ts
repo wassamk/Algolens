@@ -1,0 +1,78 @@
+import mongoose, {type Model} from 'mongoose';
+
+import {Algorithm} from './Algorithm.ts'
+import {AlgorithmParameter} from './AlgorithmParameter.ts'
+import {AuditLog} from './AuditLog.ts'
+import {Topic} from './Topic.ts'
+import {User} from './User.ts'
+import {AuthToken} from './AuthToken.ts'
+import {Bookmark} from './Bookmark.ts'
+import {Course} from './Course.ts'
+import {Dataset} from './Dataset.ts'
+import {Feedback} from './Feedback.ts'
+import {PresetExample} from './PresetExample.ts'
+import {SimulationRun} from './SimulationRun.ts'
+import {Export} from './Export.ts'
+
+import type {
+    Algorithm as AlgorithmType,
+    AlgorithmParameter as AlgorithmParameterType,
+    AuditLog as AuditLogType,
+    Topic as TopicType,
+    User as UserType,
+    AuthToken as AuthTokenType,
+    Bookmark as BookmarkType,
+    Course as CourseType,
+    Dataset as DatasetType,
+    Feedback as FeedbackType,
+    PresetExample as PresetExampleType,
+    SimulationRun as SimulationRunType,
+    Export as ExportType,
+} from '../types.ts'
+
+const uri = process.env.MONGODB_URI;
+
+
+let connectionPromise: Promise<typeof mongoose> | null = null;
+
+async function ensureConnection() {
+    if (!uri) {
+        throw new Error('MONGODB_URI is not defined');
+    }
+    if (!connectionPromise) {
+        connectionPromise = mongoose.connect(uri);
+    }
+    return connectionPromise;
+}
+
+await ensureConnection();
+
+export const db = {
+    Algorithm,
+    AlgorithmParameter,
+    AuditLog,
+    Topic,
+    User,
+    AuthToken,
+    Bookmark,
+    Course,
+    Dataset,
+    Feedback,
+    PresetExample,
+    SimulationRun,
+    Export
+} satisfies {
+    Algorithm: Model<AlgorithmType>,
+    AlgorithmParameter: Model<AlgorithmParameterType>,
+    AuditLog: Model<AuditLogType>,
+    Topic: Model<TopicType>,
+    User: Model<UserType>,
+    AuthToken: Model<AuthTokenType>,
+    Bookmark: Model<BookmarkType>,
+    Course: Model<CourseType>,
+    Dataset: Model<DatasetType>,
+    Feedback: Model<FeedbackType>,
+    PresetExample: Model<PresetExampleType>,
+    SimulationRun: Model<SimulationRunType>,
+    Export: Model<ExportType>
+};
