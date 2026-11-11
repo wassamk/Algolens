@@ -14,7 +14,9 @@ export const algorithmSchema = new Schema({
     space_complexity: { type: String, required: true },
     difficulty: { type: String, enum: ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'], required: true },
     max_input_size: { type: Number, required: true },
-    is_published: { type: Boolean, required: true }
+    is_published: { type: Boolean, required: true },
+    // Accounts are paid: guests (not logged in) may open only algorithms marked here, with presets only.
+    guest_access: { type: Boolean, required: true, default: false }
 });
 
 export const Algorithm = mongoose.models.Algorithm || model<InferSchemaType<typeof algorithmSchema>>('Algorithm', algorithmSchema)

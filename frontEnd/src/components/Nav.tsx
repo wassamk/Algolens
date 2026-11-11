@@ -24,8 +24,8 @@ function Nav() {
     <header className="site-header">
       <nav aria-label="Main" className="container main-nav">
         <Link to="/" className="brand" aria-label="AlgoLens home">
-          <LogoMark className="brand-mark" size={38} />
-          <span className="brand-name metallic-text">ALGOLENS</span>
+          <LogoMark size={32} />
+          <span>AlgoLens</span>
         </Link>
 
         {!loading && (

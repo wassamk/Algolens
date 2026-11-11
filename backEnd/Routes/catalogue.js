@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { db } from '../models/index.ts';
 import { optionalAuth } from '../middleware/auth.js';
 import { qs, escapeRegex, badRequest } from '../lib/http.js';
-import { visibleTopicIds, findVisibleAlgorithm } from '../lib/catalogue.js';
+import { visibleTopicIds, findVisibleAlgorithm, assertCanOpen, isGuest, isLockedFor } from '../lib/catalogue.js';
 
 const router = express.Router();
 router.use(optionalAuth);
@@ -17,15 +17,24 @@ router.get('/courses', async (req, res) => {
         .sort({ display_order: 1 }).lean();
     const counts = await db.Algorithm.aggregate([
         { $match: { is_published: true, topic_id: { $in: topics.map((t) => t._id) } } },
-        { $group: { _id: '$topic_id', count: { $sum: 1 } } },
+        { $group: {
+            _id: '$topic_id',
+            count: { $sum: 1 },
+            guest: { $sum: { $cond: ['$guest_access', 1, 0] } },
+        } },
     ]);
-    const countBy = new Map(counts.map((c) => [String(c._id), c.count]));
+    const countBy = new Map(counts.map((c) => [String(c._id), c]));
     res.json({
         courses: courses.map((c) => ({
             ...c,
             topics: topics
                 .filter((t) => String(t.course_id) === String(c._id))
-                .map((t) => ({ ...t, algorithm_count: countBy.get(String(t._id)) ?? 0 })),
+                .map((t) => ({
+                    ...t,
+                    algorithm_count: countBy.get(String(t._id))?.count ?? 0,
+                    // how many of them a guest can open (accounts are paid)
+                    guest_algorithm_count: countBy.get(String(t._id))?.guest ?? 0,
+                })),
         })),
     });
 });
@@ -78,17 +87,29 @@ router.get('/algorithms', async (req, res) => {
         filter._id = { $in: [...bookmarkedIds] };
     }
 
+    // ?guest=true lists only what a guest can open (useful for a "free to try" filter).
+    if (qs(req.query.guest) === 'true') filter.guest_access = true;
+
     const algorithms = await db.Algorithm.find(filter, '-pseudocode').sort({ name: 1 }).lean();
     res.json({
-        algorithms: algorithms.map((a) => ({ ...a, is_bookmarked: bookmarkedIds.has(String(a._id)) })),
+        // Guests still see every algorithm in the list, marked is_locked when it needs an account.
+        algorithms: algorithms.map((a) => ({
+            ...a,
+            is_bookmarked: bookmarkedIds.has(String(a._id)),
+            is_locked: isLockedFor(req, a),
+        })),
     });
 });
 
 // CAT-4, CAT-5, CAT-8, FBK-3: algorithm workspace data by slug.
+// Guests: only guest_access algorithms (401 ACCOUNT_REQUIRED otherwise), and no parameter
+// definitions, so they can only run the preset examples.
 router.get('/algorithms/:slug', async (req, res) => {
     const algo = await findVisibleAlgorithm(req.params.slug);
+    assertCanOpen(req, algo);
+    const guest = isGuest(req);
     const [parameters, presets, ratingStats, bookmark] = await Promise.all([
-        db.AlgorithmParameter.find({ algorithm_id: algo._id }).lean(),
+        guest ? [] : db.AlgorithmParameter.find({ algorithm_id: algo._id }).lean(),
         db.PresetExample.find({ algorithm_id: algo._id }, '-expected_output').lean(),
         db.Feedback.aggregate([
             { $match: { algorithm_id: algo._id, type: 'RATING' } },
@@ -110,11 +131,13 @@ router.get('/algorithms/:slug', async (req, res) => {
             count: ratingStats[0]?.count ?? 0,
         },
         is_bookmarked: Boolean(bookmark),
+        access: { guest, custom_input: !guest },
     });
 });
 
 router.get('/algorithms/:slug/presets', async (req, res) => {
     const algo = await findVisibleAlgorithm(req.params.slug);
+    assertCanOpen(req, algo);
     res.json({ presets: await db.PresetExample.find({ algorithm_id: algo._id }, '-expected_output').lean() });
 });
 

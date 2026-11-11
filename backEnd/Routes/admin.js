@@ -77,7 +77,7 @@ crud('topics', {
 crud('algorithms', {
     model: db.Algorithm, label: 'ALGORITHM',
     fields: ['topic_id', 'name', 'slug', 'summary', 'pseudocode', 'time_best', 'time_average', 'time_worst',
-        'space_complexity', 'difficulty', 'max_input_size', 'is_published'],
+        'space_complexity', 'difficulty', 'max_input_size', 'is_published', 'guest_access'],
     list: byParent('topic_id'),
     beforeDelete: async (a) => {
         const [run, bm, fb] = await Promise.all([

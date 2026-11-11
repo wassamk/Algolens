@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 // Data. key: PK | FK | UQ | '' ; '?' at the end of a name = optional ; new: true = highlighted
 // ---------------------------------------------------------------------------
-const SUBTITLE = 'MongoDB data model: 13 entities in three groups — accounts & administration, course content, learning activity · v2, updated 11 Nov 2026 to match the backend models';
+const SUBTITLE = 'MongoDB data model: 13 entities in three groups — accounts & administration, course content, learning activity · v2, updated 12 Nov 2026 to match the backend models';
 
 const COL = { a: 32, b: 360, c: 690, d: 1052 };
 const ENTITIES = {
@@ -50,7 +50,8 @@ const ENTITIES = {
     ['UQ', 'slug', 'string'], ['', 'summary', 'string'], ['', 'pseudocode', 'string'],
     ['', 'time_best', 'string'], ['', 'time_average', 'string'], ['', 'time_worst', 'string'],
     ['', 'space_complexity', 'string'], ['', 'difficulty', 'BEGINNER | INTERM. | ADVANCED'],
-    ['', 'max_input_size', 'int'], ['', 'is_published', 'bool'] ] },
+    ['', 'max_input_size', 'int'], ['', 'is_published', 'bool'],
+    ['', 'guest_access', 'bool', true] ] },
 
   ALGORITHM_PARAMETER: { x: COL.d, y: 420, rows: [
     ['PK', 'param_id', 'ObjectId'], ['FK', 'algorithm_id', 'ObjectId'], ['', 'name', 'string'],
@@ -93,5 +94,6 @@ const NOTES = [
   'AUTH_TOKEN: auto-deleted after expires_at (TTL)',
   'FEEDBACK.user_id: emptied if the user is deleted',
   'USER: 5 failed logins → locked for 15 min',
+  'ALGORITHM.guest_access: open without an account (presets only)',
   'Highlighted rows: added in v2',
 ];

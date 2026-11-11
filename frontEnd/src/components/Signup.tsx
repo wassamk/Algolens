@@ -1,6 +1,14 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link } from 'react-router'
+import {
+  ArrowClockwiseIcon,
+  EnvelopeSimpleIcon,
+  SignInIcon,
+  UserPlusIcon,
+  WarningCircleIcon,
+} from '@phosphor-icons/react'
 import { api, ApiError, register } from '../lib/api'
+import LogoMark from './LogoMark'
 
 type Fields = 'full_name' | 'email' | 'password' | 'confirm_password'
 type Errors = Partial<Record<Fields, string>>
@@ -76,56 +84,97 @@ function Signup() {
 
   if (registeredEmail) {
     return (
-      <div>
-        <h2>Check your e-mail</h2>
-        <p>
-          We sent a verification link to <strong>{registeredEmail}</strong>. The link expires in 24 hours. You can log
-          in now, but uploading datasets and giving feedback need a verified account.
-        </p>
-        <button type="button" onClick={resend}>Resend verification e-mail</button>
-        {resendMessage && <p role="status">{resendMessage}</p>}
-        <p>
-          <Link to="/login">Go to log in</Link>
-        </p>
+      <div className="auth-page">
+        <div className="auth-card">
+          <div className="auth-header">
+            <EnvelopeSimpleIcon className="auth-icon" weight="duotone" aria-hidden />
+            <h1>Check your e-mail</h1>
+          </div>
+          <p>
+            We sent a verification link to <strong>{registeredEmail}</strong>. The link expires in 24 hours.
+          </p>
+          <p className="auth-note">
+            You can log in now, but uploading datasets and giving feedback need a verified account.
+          </p>
+          <Link to="/login" className="btn btn-primary btn-block">
+            <SignInIcon weight="bold" aria-hidden />
+            <span className="btn-label">Go to log in</span>
+          </Link>
+          <button type="button" className="btn btn-block" onClick={resend}>
+            <ArrowClockwiseIcon weight="bold" aria-hidden />
+            <span className="btn-label">Resend verification e-mail</span>
+          </button>
+          {resendMessage && (
+            <p className="auth-footer" role="status">
+              {resendMessage}
+            </p>
+          )}
+        </div>
       </div>
     )
   }
 
-  const field = (name: Fields, label: string, type: string, autoComplete: string) => (
-    <div>
-      <label htmlFor={`signup-${name}`}>{label}</label>
-      <input
-        id={`signup-${name}`}
-        type={type}
-        autoComplete={autoComplete}
-        value={values[name]}
-        onChange={update(name)}
-        aria-invalid={Boolean(fieldErrors[name])}
-        aria-describedby={fieldErrors[name] ? `signup-${name}-error` : undefined}
-      />
-      {fieldErrors[name] && <p id={`signup-${name}-error`}>{fieldErrors[name]}</p>}
-    </div>
-  )
+  const field = (name: Fields, label: string, type: string, autoComplete: string, hint?: string) => {
+    const error = fieldErrors[name]
+    const describedBy = error ? `signup-${name}-error` : hint ? `signup-${name}-hint` : undefined
+    return (
+      <div className="field">
+        <label htmlFor={`signup-${name}`}>{label}</label>
+        <input
+          id={`signup-${name}`}
+          type={type}
+          autoComplete={autoComplete}
+          value={values[name]}
+          onChange={update(name)}
+          aria-invalid={Boolean(error)}
+          aria-describedby={describedBy}
+        />
+        {error ? (
+          <p id={`signup-${name}-error`} className="field-error">
+            {error}
+          </p>
+        ) : (
+          hint && (
+            <p id={`signup-${name}-hint`} className="field-hint">
+              {hint}
+            </p>
+          )
+        )}
+      </div>
+    )
+  }
 
   return (
-    <form onSubmit={handleSubmit} noValidate>
-      <h2>Create an account</h2>
+    <div className="auth-page">
+      <form className="auth-card" onSubmit={handleSubmit} noValidate>
+        <div className="auth-header">
+          <LogoMark size={48} />
+          <h1>Create an account</h1>
+          <p>Bookmark algorithms, export visualizations and more.</p>
+        </div>
 
-      {error && <p role="alert">{error}</p>}
+        {error && (
+          <p className="form-error" role="alert">
+            <WarningCircleIcon weight="fill" aria-hidden />
+            <span>{error}</span>
+          </p>
+        )}
 
-      {field('full_name', 'Full name', 'text', 'name')}
-      {field('email', 'E-mail', 'email', 'email')}
-      {field('password', 'Password', 'password', 'new-password')}
-      {field('confirm_password', 'Confirm password', 'password', 'new-password')}
+        {field('full_name', 'Full name', 'text', 'name')}
+        {field('email', 'E-mail', 'email', 'email')}
+        {field('password', 'Password', 'password', 'new-password', 'At least 8 characters, with a letter and a digit')}
+        {field('confirm_password', 'Confirm password', 'password', 'new-password')}
 
-      <button type="submit" disabled={submitting}>
-        {submitting ? 'Creating account…' : 'Sign up'}
-      </button>
+        <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
+          <UserPlusIcon weight="bold" aria-hidden />
+          <span className="btn-label">{submitting ? 'Creating account…' : 'Sign up'}</span>
+        </button>
 
-      <p>
-        Already have an account? <Link to="/login">Log in</Link>
-      </p>
-    </form>
+        <p className="auth-footer">
+          Already have an account? <Link to="/login">Log in</Link>
+        </p>
+      </form>
+    </div>
   )
 }
 

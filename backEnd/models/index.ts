@@ -1,3 +1,4 @@
+import dns from 'node:dns';
 import mongoose, {type Model} from 'mongoose';
 
 import {Algorithm} from './Algorithm.ts'
@@ -29,6 +30,7 @@ import type {
     SimulationRun as SimulationRunType,
     Export as ExportType,
 } from '../types.ts'
+
 
 const uri = process.env.MONGODB_URI;
 
