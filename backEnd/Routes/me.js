@@ -1,11 +1,12 @@
 import express from 'express';
 import { db } from '../models/index.ts';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireVerified } from '../middleware/auth.js';
 import {
     checkPassword, hashPassword, validatePassword, validateFullName, publicUser,
-    revokeAllRefreshTokens, clearRefreshCookie,
+    revokeAllRefreshTokens, clearRefreshCookie, issueCodeChallenge, verifyCodeChallenge,
 } from '../lib/auth.js';
-import { badRequest, forbidden } from '../lib/http.js';
+import { sendCodeEmail } from '../lib/mailer.js';
+import { HttpError, badRequest, forbidden, conflict } from '../lib/http.js';
 import { deleteUserData } from '../lib/users.js';
 import activityRouter from './activity.js';
 
@@ -43,8 +44,50 @@ router.patch('/', async (req, res) => {
     res.json({ user: publicUser(req.user) });
 });
 
+// E-mails a confirmation code and returns the challenge the client sends back with it.
+async function sendConfirmation(user, purpose) {
+    const { challenge, code } = await issueCodeChallenge(user._id, purpose);
+    await sendCodeEmail(user, code, purpose);
+    return challenge;
+}
+
+// Checks a code e-mailed by sendConfirmation; it must belong to this user.
+async function confirmCode(req, purpose) {
+    const record = await verifyCodeChallenge(req.body?.challenge_token, req.body?.code, purpose);
+    if (!record || String(record.user_id) !== String(req.user._id)) {
+        throw new HttpError(400, 'INVALID_CODE', 'That code is wrong or has expired.', { code: 'Wrong or expired code' });
+    }
+}
+
+/* ---------- Two-step login by e-mail code (SEC) ---------- */
+// Turning it on or off is confirmed with a code sent to the account's e-mail, which also works
+// for Google-only accounts that have no password. Only verified addresses can receive codes.
+
+router.post('/2fa/enable', requireVerified, async (req, res) => {
+    if (req.user.two_factor_enabled) throw conflict('Two-step login is already on');
+    res.json({ challenge_token: await sendConfirmation(req.user, 'ENABLE'), message: 'We e-mailed you a 6-digit code.' });
+});
+
+router.post('/2fa/disable', async (req, res) => {
+    if (!req.user.two_factor_enabled) throw conflict('Two-step login is already off');
+    res.json({ challenge_token: await sendConfirmation(req.user, 'DISABLE'), message: 'We e-mailed you a 6-digit code.' });
+});
+
+// Completes whichever change is pending: ENABLE when it is off, DISABLE when it is on.
+router.post('/2fa/confirm', async (req, res) => {
+    const enabling = !req.user.two_factor_enabled;
+    await confirmCode(req, enabling ? 'ENABLE' : 'DISABLE');
+    req.user.two_factor_enabled = enabling;
+    await req.user.save();
+    res.json({ user: publicUser(req.user), message: enabling ? 'Two-step login is on.' : 'Two-step login is off.' });
+});
+
 // UAM-10: change password after re-entering the current one.
+// Google-only accounts have no current password; they set one through "Forgot password".
 router.put('/password', async (req, res) => {
+    if (!req.user.password_hash) {
+        throw badRequest('Your account has no password yet. Use "Forgot password" to set one.');
+    }
     const { current_password, new_password } = req.body ?? {};
     if (typeof current_password !== 'string' || !(await checkPassword(current_password, req.user.password_hash))) {
         throw badRequest('Current password is incorrect', { current_password: 'Incorrect password' });
@@ -58,12 +101,22 @@ router.put('/password', async (req, res) => {
     res.json({ message: 'Password changed. Please log in again.' });
 });
 
-// UAM-11: delete own account after re-entering the password.
+// UAM-11 for accounts without a password (Google-only): e-mail a code to confirm deletion.
+router.post('/delete-code', async (req, res) => {
+    if (req.user.role === 'ADMIN') throw forbidden('Administrator accounts cannot be self-deleted');
+    res.json({ challenge_token: await sendConfirmation(req.user, 'DELETE'), message: 'We e-mailed you a 6-digit code.' });
+});
+
+// UAM-11: delete own account after re-entering the password, or with an e-mailed code
+// (challenge_token + code from POST /me/delete-code) when the account has no password.
 router.delete('/', async (req, res) => {
     if (req.user.role === 'ADMIN') throw forbidden('Administrator accounts cannot be self-deleted');
-    const password = req.body?.password;
-    if (typeof password !== 'string' || !(await checkPassword(password, req.user.password_hash))) {
-        throw badRequest('Password is incorrect', { password: 'Incorrect password' });
+    if (req.user.password_hash) {
+        if (!(await checkPassword(req.body?.password, req.user.password_hash))) {
+            throw badRequest('Password is incorrect', { password: 'Incorrect password' });
+        }
+    } else {
+        await confirmCode(req, 'DELETE');
     }
     await deleteUserData(req.user._id);
     clearRefreshCookie(res);

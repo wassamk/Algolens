@@ -4,7 +4,9 @@ import type { InferSchemaType } from "mongoose";
 export const userSchema = new Schema ({
     full_name: { type: String, required: true },
     email: { type: String, required: true, unique: true }, 
-    password_hash: { type: String, required: true },
+    password_hash: { type: String },                       // empty for Google-only accounts
+    google_id: { type: String, unique: true, sparse: true }, // Google "sub" claim once linked
+    two_factor_enabled: { type: Boolean, default: false },  // e-mail code at login
     role: { type: String, enum: ['LEARNER', 'ADMIN'], required: true },
     is_verified: { type: Boolean, required: true },
     status: { type: String, enum: ['ACTIVE', 'SUSPENDED'], required: true },

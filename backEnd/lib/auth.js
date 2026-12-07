@@ -11,6 +11,8 @@ export const RESET_TTL_MS = 30 * 60 * 1000;          // UAM-8
 export const MAX_FAILED_LOGINS = 5;                  // UAM-7
 export const LOCK_MS = 15 * 60 * 1000;
 export const REFRESH_COOKIE = 'refresh_token';
+export const TWO_FACTOR_TTL_MS = 10 * 60 * 1000;     // e-mailed codes are valid for 10 minutes
+export const MAX_CODE_ATTEMPTS = 5;                  // then the challenge is burned
 
 function jwtSecret() {
     const s = process.env.JWT_SECRET;
@@ -19,7 +21,9 @@ function jwtSecret() {
 }
 
 export const hashPassword = (pw) => bcrypt.hash(pw, BCRYPT_COST);
-export const checkPassword = (pw, hash) => bcrypt.compare(pw, hash);
+// Google-only accounts have no password_hash: no password can match.
+export const checkPassword = async (pw, hash) =>
+    typeof pw === 'string' && typeof hash === 'string' && hash.length > 0 && bcrypt.compare(pw, hash);
 
 export const signAccessToken = (user) =>
     jwt.sign({ sub: String(user._id), role: user.role }, jwtSecret(), { expiresIn: ACCESS_TTL });
@@ -66,6 +70,69 @@ export function setRefreshCookie(res, raw) {
 
 export const clearRefreshCookie = (res) => res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
 
+// Starts a session: rotating refresh cookie + short-lived access token (UAM-6).
+// Shared by password login, Google sign-in, 2FA verification and refresh.
+export async function startSession(res, user) {
+    setRefreshCookie(res, await issueToken(user._id, 'REFRESH', REFRESH_TTL_MS));
+    return { access_token: signAccessToken(user), user: publicUser(user) };
+}
+
+/* ---------- e-mailed 6-digit codes (two-factor login, enabling/disabling 2FA, deletion) ---------- */
+
+// Keyed hash so a leaked database row doesn't let anyone brute-force the 10^6 codes offline.
+const hashCode = (code) => crypto.createHmac('sha256', jwtSecret()).update(code).digest('hex');
+
+// Creates a challenge for one purpose and returns the raw challenge token and the code to e-mail.
+// Older open challenges of the same user and purpose are closed, so only the newest code works.
+export async function issueCodeChallenge(userId, purpose) {
+    await db.AuthToken.updateMany(
+        { user_id: userId, type: 'TWO_FACTOR', purpose, used_at: null },
+        { used_at: new Date() }
+    );
+    const challenge = randomToken();
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    await db.AuthToken.create({
+        user_id: userId,
+        token_hash: hashToken(challenge),
+        type: 'TWO_FACTOR',
+        purpose,
+        code_hash: hashCode(code),
+        expires_at: new Date(Date.now() + TWO_FACTOR_TTL_MS),
+    });
+    return { challenge, code };
+}
+
+// Looks up an open challenge without using it (e.g. to resend a code). Returns null if invalid.
+export function findOpenChallenge(challenge, purpose) {
+    if (typeof challenge !== 'string' || !challenge) return null;
+    return db.AuthToken.findOne({
+        token_hash: hashToken(challenge), type: 'TWO_FACTOR', purpose,
+        used_at: null, expires_at: { $gt: new Date() },
+    });
+}
+
+// Checks a code against its challenge. Every try counts (atomically, so parallel guesses can't
+// exceed the limit); the challenge is closed on success or after MAX_CODE_ATTEMPTS wrong codes.
+// Returns the AuthToken record on success, otherwise null.
+export async function verifyCodeChallenge(challenge, code, purpose) {
+    if (typeof challenge !== 'string' || !challenge) return null;
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) return null;
+    const record = await db.AuthToken.findOneAndUpdate(
+        {
+            token_hash: hashToken(challenge), type: 'TWO_FACTOR', purpose,
+            used_at: null, expires_at: { $gt: new Date() }, attempts: { $lt: MAX_CODE_ATTEMPTS },
+        },
+        { $inc: { attempts: 1 } },
+        { new: true }
+    );
+    if (!record) return null;
+    const ok = crypto.timingSafeEqual(Buffer.from(hashCode(code.trim())), Buffer.from(record.code_hash));
+    if (ok || record.attempts >= MAX_CODE_ATTEMPTS) {
+        await db.AuthToken.updateOne({ _id: record._id }, { used_at: new Date() });
+    }
+    return ok ? record : null;
+}
+
 // UAM-1 / UAM-2
 export function validatePassword(pw) {
     if (typeof pw !== 'string' || pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) {
@@ -91,6 +158,9 @@ export function publicUser(u) {
         email: u.email,
         role: u.role,
         is_verified: u.is_verified,
+        has_password: Boolean(u.password_hash),
+        google_linked: Boolean(u.google_id),
+        two_factor_enabled: Boolean(u.two_factor_enabled),
         status: u.status,
         theme: u.theme,
         animation_speed: u.animation_speed,

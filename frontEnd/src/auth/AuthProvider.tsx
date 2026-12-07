@@ -19,7 +19,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const login = useCallback(async (email: string, password: string) => {
-    const u = await api.login(email, password)
+    const result = await api.login(email, password)
+    if ('user' in result) setUser(result.user)
+    return result
+  }, [])
+
+  const completeTwoFactor = useCallback(async (challengeToken: string, code: string) => {
+    const u = await api.verifyTwoFactor(challengeToken, code)
     setUser(u)
     return u
   }, [])
@@ -33,7 +39,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const value = useMemo(() => ({ user, loading, login, logout }), [user, loading, login, logout])
+  const value = useMemo(
+    () => ({ user, loading, login, completeTwoFactor, setUser, logout }),
+    [user, loading, login, completeTwoFactor, logout],
+  )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

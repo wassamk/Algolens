@@ -641,6 +641,60 @@ html {
   text-align: center;
 }
 
+/* "or" between the Google button and the e-mail form */
+.auth-divider {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 16px 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
+/* Label with a link on the right (Password · Forgot password?) */
+.field-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.field-label-row label {
+  margin-bottom: 0;
+}
+
+.field-label-row a {
+  font-size: 0.875rem;
+}
+
+/* 6-digit e-mailed codes */
+.field input.code-input {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 1.4rem;
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+
+/* A button that looks like a link */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* Dashboards (learner and admin) */
 
 .dash-header {
@@ -922,6 +976,40 @@ a.stat-tile:hover {
 .quick-link > span > span {
   color: var(--muted);
   font-size: 0.85rem;
+}
+
+/* Security settings */
+
+.security-page {
+  max-width: 640px;
+}
+
+.security-list li {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.security-muted {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.security-body {
+  padding: 16px;
+}
+
+.security-body > p:first-child {
+  margin-top: 0;
+}
+
+.security-code-form .field input {
+  max-width: 220px;
+}
+
+.security-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 /* Responsive */

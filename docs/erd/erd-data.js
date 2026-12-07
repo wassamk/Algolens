@@ -3,22 +3,27 @@
 // ---------------------------------------------------------------------------
 // Data. key: PK | FK | UQ | '' ; '?' at the end of a name = optional ; new: true = highlighted
 // ---------------------------------------------------------------------------
-const SUBTITLE = 'MongoDB data model: 13 entities in three groups — accounts & administration, course content, learning activity · v2, updated 12 Nov 2026 to match the backend models';
+const SUBTITLE = 'MongoDB data model: 13 entities in three groups — accounts & administration, course content, learning activity · v2, updated 8 Dec 2026 to match the backend models';
 
 const COL = { a: 32, b: 360, c: 690, d: 1052 };
 const ENTITIES = {
   AUTH_TOKEN: { x: COL.a, y: 90, w: 236, rows: [
     ['PK', 'token_id', 'ObjectId'], ['FK', 'user_id', 'ObjectId'], ['UQ', 'token_hash', 'string'],
-    ['', 'type', 'VERIFY | RESET | REFRESH'], ['', 'expires_at', 'date (TTL)'], ['', 'used_at ?', 'date'] ] },
-  USER: { x: COL.a, y: 290, w: 236, rows: [
+    ['', 'type', 'VERIFY | RESET | REFRESH | TWO_FACTOR'],
+    ['', 'purpose ?', 'LOGIN|ENABLE|DISABLE|DELETE', true],
+    ['', 'code_hash ?', 'string (HMAC)', true], ['', 'attempts', 'int', true],
+    ['', 'expires_at', 'date (TTL)'], ['', 'used_at ?', 'date'] ] },
+  USER: { x: COL.a, y: 300, w: 236, rows: [
     ['PK', 'user_id', 'ObjectId'], ['', 'full_name', 'string'], ['UQ', 'email', 'string'],
-    ['', 'password_hash', 'string'], ['', 'role', 'LEARNER | ADMIN'], ['', 'is_verified', 'bool'],
+    ['', 'password_hash ?', 'string'], ['UQ', 'google_id ?', 'string', true],
+    ['', 'role', 'LEARNER | ADMIN'], ['', 'is_verified', 'bool'],
+    ['', 'two_factor_enabled', 'bool', true],
     ['', 'status', 'ACTIVE | SUSPENDED'], ['', 'locked_until ?', 'date'],
     ['', 'failed_login_attempts', 'int', true],
     ['', 'theme', 'LIGHT | DARK | SYSTEM', true],
     ['', 'animation_speed', 'number (0.25–4)', true],
     ['', 'created_at', 'date'] ] },
-  AUDIT_LOG: { x: COL.a, y: 572, w: 236, rows: [
+  AUDIT_LOG: { x: COL.a, y: 594, w: 236, rows: [
     ['PK', 'log_id', 'ObjectId'], ['FK', 'admin_id', 'ObjectId'], ['', 'action', 'string'],
     ['', 'target_type', 'string'], ['', 'target_id', 'ObjectId'], ['', 'created_at', 'date'] ] },
 
@@ -94,6 +99,7 @@ const NOTES = [
   'AUTH_TOKEN: auto-deleted after expires_at (TTL)',
   'FEEDBACK.user_id: emptied if the user is deleted',
   'USER: 5 failed logins → locked for 15 min',
+  'USER.password_hash empty: Google-only account',
   'ALGORITHM.guest_access: open without an account (presets only)',
   'Highlighted rows: added in v2',
 ];

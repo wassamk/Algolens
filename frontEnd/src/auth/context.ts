@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { User } from '../lib/api'
+import type { LoginResult, User } from '../lib/api'
 
 export type Role = User['role']
 
@@ -8,7 +8,11 @@ export type AuthState = {
   user: User | null
   // true until the saved session (refresh cookie) has been checked on first load
   loading: boolean
-  login: (email: string, password: string) => Promise<User>
+  // Resolves to { challenge_token } instead of logging in when two-step login is on
+  login: (email: string, password: string) => Promise<LoginResult>
+  completeTwoFactor: (challengeToken: string, code: string) => Promise<User>
+  // Replaces the stored user after a settings change
+  setUser: (user: User) => void
   logout: () => Promise<void>
 }
 

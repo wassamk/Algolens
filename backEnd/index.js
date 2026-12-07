@@ -14,9 +14,6 @@ app.use(express.json({ limit: '100kb' }));
 app.use(cookieParser());
 app.use(sanitizeBody);
 
-app.get('/', (req, res) => {
-    res.send("Basic")
-})
 
 app.use('/api/v1', apiRouter);
 

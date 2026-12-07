@@ -7,6 +7,7 @@ import {
   DatabaseIcon,
   ExportIcon,
   GraphIcon,
+  LockKeyIcon,
   PlayIcon,
   ShieldCheckIcon,
   SquaresFourIcon,
@@ -42,6 +43,7 @@ export const sections: Record<Role, RoleSection> = {
       { path: 'exports', label: 'Exports', icon: ExportIcon, description: 'Images and files you exported (EXP-1..5).' },
       { path: 'datasets', label: 'My datasets', icon: DatabaseIcon, description: 'CSV files you uploaded for the AI/ML module (AIML-8).' },
       { path: 'feedback', label: 'My feedback', icon: ChatCircleTextIcon, description: 'Ratings and reports you sent, and their status (FBK-4).' },
+      { path: 'security', label: 'Security', icon: LockKeyIcon, description: 'Sign-in methods and two-step login.' },
     ],
   },
   ADMIN: {
@@ -56,6 +58,7 @@ export const sections: Record<Role, RoleSection> = {
       { path: 'feedback', label: 'Feedback', icon: ChatCircleTextIcon, description: 'Review ratings, bug reports and suggestions (ADM-7).' },
       { path: 'stats', label: 'Statistics', icon: ChartBarIcon, description: 'Users, runs, completion rates and ratings (ADM-8).' },
       { path: 'audit-log', label: 'Audit log', icon: ClockCounterClockwiseIcon, description: 'Every administrative action (ADM-9).' },
+      { path: 'security', label: 'Security', icon: LockKeyIcon, description: 'Sign-in methods and two-step login.' },
     ],
   },
 }

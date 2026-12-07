@@ -8,6 +8,7 @@ import {
   WarningCircleIcon,
 } from '@phosphor-icons/react'
 import { api, ApiError, register } from '../lib/api'
+import GoogleButton from './GoogleButton'
 import LogoMark from './LogoMark'
 
 type Fields = 'full_name' | 'email' | 'password' | 'confirm_password'
@@ -159,6 +160,8 @@ function Signup() {
             <span>{error}</span>
           </p>
         )}
+
+        <GoogleButton />
 
         {field('full_name', 'Full name', 'text', 'name')}
         {field('email', 'E-mail', 'email', 'email')}
