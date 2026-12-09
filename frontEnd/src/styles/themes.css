@@ -1,0 +1,92 @@
+/*
+ * daisyUI themes. Components use daisyUI's semantic colours (bg-base-100,
+ * text-base-content, btn-primary …), never raw hex values, so both themes work with
+ * the same markup.
+ *
+ * Rules
+ * - "algolens" (light) is the default. "algolens-dark" applies automatically when the
+ *   OS prefers dark, or when an element has data-theme="algolens-dark".
+ * - base-100 is the page, base-200 a tinted section or frame, base-300 a pressed or hover fill.
+ * - neutral is the main call-to-action colour: near-black on light, near-white on dark.
+ *   primary (indigo) is for links, focus, selection and the active state.
+ * - Flat surfaces: --depth and --noise are 0, so buttons and inputs have no bevel and
+ *   no grain. Every border is 1px.
+ */
+
+@plugin "daisyui/theme" {
+  name: "algolens";
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+
+  --color-base-100: #fbfaf7;
+  --color-base-200: #f3f1ea;
+  --color-base-300: #e6e2d8;
+  --color-base-content: #1c1a18;
+
+  --color-primary: #3e57cf;
+  --color-primary-content: #ffffff;
+  --color-secondary: #1f7a6b;
+  --color-secondary-content: #ffffff;
+  --color-accent: #d9971f;
+  --color-accent-content: #1c1a18;
+  --color-neutral: #1c1a18;
+  --color-neutral-content: #fbfaf7;
+
+  --color-info: #2f6fb5;
+  --color-info-content: #ffffff;
+  --color-success: #2a7d4c;
+  --color-success-content: #ffffff;
+  --color-warning: #c7861a;
+  --color-warning-content: #1c1a18;
+  --color-error: #b8473d;
+  --color-error-content: #ffffff;
+
+  --radius-selector: 0.375rem;
+  --radius-field: 0.5rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: "algolens-dark";
+  default: false;
+  prefersdark: true;
+  color-scheme: dark;
+
+  --color-base-100: #181715;
+  --color-base-200: #211f1c;
+  --color-base-300: #2e2b27;
+  --color-base-content: #f3f1ea;
+
+  --color-primary: #8b9df3;
+  --color-primary-content: #141311;
+  --color-secondary: #5fbfaa;
+  --color-secondary-content: #141311;
+  --color-accent: #e9b04a;
+  --color-accent-content: #141311;
+  --color-neutral: #f3f1ea;
+  --color-neutral-content: #181715;
+
+  --color-info: #74a9e6;
+  --color-info-content: #141311;
+  --color-success: #6cc28d;
+  --color-success-content: #141311;
+  --color-warning: #e9b04a;
+  --color-warning-content: #141311;
+  --color-error: #e07b70;
+  --color-error-content: #141311;
+
+  --radius-selector: 0.375rem;
+  --radius-field: 0.5rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}

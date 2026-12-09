@@ -14,4 +14,7 @@ export const exportSchema = new Schema({
     created_at: {type: Date, required: true, default: Date.now}
 })
 
+// A learner's exports, newest first (GET /me/exports, account deletion).
+exportSchema.index({ user_id: 1, created_at: -1 });
+
 export const Export = mongoose.models.Export || model<InferSchemaType<typeof exportSchema>>('Export', exportSchema);

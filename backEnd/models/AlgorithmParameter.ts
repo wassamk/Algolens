@@ -12,4 +12,7 @@ export const algorithmParameterSchema = new Schema({
 });
 
 
+// Parameters of one algorithm (GET /algorithms/:slug).
+algorithmParameterSchema.index({ algorithm_id: 1 });
+
 export const AlgorithmParameter = mongoose.models.AlgorithmParameter || model<InferSchemaType<typeof algorithmParameterSchema>>('AlgorithmParameter', algorithmParameterSchema )

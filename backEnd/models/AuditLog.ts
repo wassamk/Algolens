@@ -11,4 +11,7 @@ export const auditLogSchema = new Schema({
 });
 
 
+// Admin audit log list, newest first.
+auditLogSchema.index({ created_at: -1 });
+
 export const AuditLog = mongoose.models.AuditLog || model<InferSchemaType<typeof auditLogSchema>>('AuditLog', auditLogSchema);

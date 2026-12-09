@@ -1,12 +1,12 @@
 import express from 'express';
 import { db } from '../models/index.ts';
-import { requireAuth, requireVerified } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
 import {
     checkPassword, hashPassword, validatePassword, validateFullName, publicUser,
     revokeAllRefreshTokens, clearRefreshCookie, issueCodeChallenge, verifyCodeChallenge,
 } from '../lib/auth.js';
 import { sendCodeEmail } from '../lib/mailer.js';
-import { HttpError, badRequest, forbidden, conflict } from '../lib/http.js';
+import { HttpError, badRequest, forbidden } from '../lib/http.js';
 import { deleteUserData } from '../lib/users.js';
 import activityRouter from './activity.js';
 
@@ -58,29 +58,6 @@ async function confirmCode(req, purpose) {
         throw new HttpError(400, 'INVALID_CODE', 'That code is wrong or has expired.', { code: 'Wrong or expired code' });
     }
 }
-
-/* ---------- Two-step login by e-mail code (SEC) ---------- */
-// Turning it on or off is confirmed with a code sent to the account's e-mail, which also works
-// for Google-only accounts that have no password. Only verified addresses can receive codes.
-
-router.post('/2fa/enable', requireVerified, async (req, res) => {
-    if (req.user.two_factor_enabled) throw conflict('Two-step login is already on');
-    res.json({ challenge_token: await sendConfirmation(req.user, 'ENABLE'), message: 'We e-mailed you a 6-digit code.' });
-});
-
-router.post('/2fa/disable', async (req, res) => {
-    if (!req.user.two_factor_enabled) throw conflict('Two-step login is already off');
-    res.json({ challenge_token: await sendConfirmation(req.user, 'DISABLE'), message: 'We e-mailed you a 6-digit code.' });
-});
-
-// Completes whichever change is pending: ENABLE when it is off, DISABLE when it is on.
-router.post('/2fa/confirm', async (req, res) => {
-    const enabling = !req.user.two_factor_enabled;
-    await confirmCode(req, enabling ? 'ENABLE' : 'DISABLE');
-    req.user.two_factor_enabled = enabling;
-    await req.user.save();
-    res.json({ user: publicUser(req.user), message: enabling ? 'Two-step login is on.' : 'Two-step login is off.' });
-});
 
 // UAM-10: change password after re-entering the current one.
 // Google-only accounts have no current password; they set one through "Forgot password".

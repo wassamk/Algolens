@@ -1,16 +1,14 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router'
 import './index.css'
 import App from './App.tsx'
-import { AuthProvider } from './auth/AuthProvider.tsx'
+import { useAuthStore } from './stores/authStore'
+
+// Restore the session from the refresh cookie while the first render happens.
+void useAuthStore.getState().init()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
-      <AuthProvider>
-        <App />
-      </AuthProvider>
-    </BrowserRouter>
+    <App />
   </StrictMode>,
 )

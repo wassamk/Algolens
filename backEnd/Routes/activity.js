@@ -2,7 +2,7 @@ import express from 'express';
 import { db } from '../models/index.ts';
 import { requireVerified } from '../middleware/auth.js';
 import { badRequest, notFound, conflict, assertObjectId } from '../lib/http.js';
-import { requireVisibleAlgorithmId } from '../lib/catalogue.js';
+import { requireVisibleAlgorithm, requireVisibleAlgorithmId } from '../lib/catalogue.js';
 import {
     receiveCsv, createDataset, datasetWithPreview, findDatasetFor, removeFile, MAX_LEARNER_DATASETS,
 } from '../lib/datasets.js';
@@ -29,7 +29,7 @@ router.put('/bookmarks/:algorithmId', async (req, res) => {
     const bookmark = await db.Bookmark.findOneAndUpdate(
         { user_id: req.user._id, algorithm_id: algorithmId },
         { $setOnInsert: { created_at: new Date() } },
-        { upsert: true, new: true }
+        { upsert: true, returnDocument: 'after' }
     );
     res.json({ bookmark });
 });
@@ -63,7 +63,7 @@ router.post('/feedback', requireVerified, async (req, res) => {
         const feedback = await db.Feedback.findOneAndUpdate(
             { user_id: req.user._id, algorithm_id: algorithmId, type: 'RATING' },
             { rating, status: 'OPEN', created_at: new Date() },
-            { upsert: true, new: true, runValidators: true }
+            { upsert: true, returnDocument: 'after', runValidators: true }
         );
         return res.status(201).json({ feedback });
     }
@@ -86,8 +86,7 @@ router.post('/feedback', requireVerified, async (req, res) => {
 
 router.post('/runs', async (req, res) => {
     const { algorithm_id, input_size, total_steps } = req.body ?? {};
-    const algorithmId = await requireVisibleAlgorithmId(assertObjectId(algorithm_id, 'algorithm_id'));
-    const algo = await db.Algorithm.findById(algorithmId, 'max_input_size');
+    const algo = await requireVisibleAlgorithm(assertObjectId(algorithm_id, 'algorithm_id'));
     const fields = {};
     if (!isInt(input_size)) fields.input_size = 'Non-negative whole number';
     else if (input_size > algo.max_input_size) fields.input_size = `At most ${algo.max_input_size}`;
@@ -96,7 +95,7 @@ router.post('/runs', async (req, res) => {
 
     const run = await db.SimulationRun.create({
         user_id: req.user._id,
-        algorithm_id: algorithmId,
+        algorithm_id: algo._id,
         input_size,
         total_steps,
         steps_viewed: 0,

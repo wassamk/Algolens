@@ -25,8 +25,10 @@ export const hashPassword = (pw) => bcrypt.hash(pw, BCRYPT_COST);
 export const checkPassword = async (pw, hash) =>
     typeof pw === 'string' && typeof hash === 'string' && hash.length > 0 && bcrypt.compare(pw, hash);
 
-export const signAccessToken = (user) =>
-    jwt.sign({ sub: String(user._id), role: user.role }, jwtSecret(), { expiresIn: ACCESS_TTL });
+// `sid` ties the access token to its sign-in session, so ending the session (logout, password
+// change, suspension) also stops access tokens that have not expired yet (see isSessionActive).
+export const signAccessToken = (user, sessionId) =>
+    jwt.sign({ sub: String(user._id), role: user.role, sid: sessionId }, jwtSecret(), { expiresIn: ACCESS_TTL });
 
 export const verifyAccessToken = (token) => jwt.verify(token, jwtSecret());
 
@@ -34,13 +36,14 @@ export const verifyAccessToken = (token) => jwt.verify(token, jwtSecret());
 export const randomToken = () => crypto.randomBytes(32).toString('base64url');
 export const hashToken = (t) => crypto.createHash('sha256').update(t).digest('hex');
 
-export async function issueToken(userId, type, ttlMs) {
+export async function issueToken(userId, type, ttlMs, extra = {}) {
     const raw = randomToken();
     await db.AuthToken.create({
         user_id: userId,
         token_hash: hashToken(raw),
         type,
         expires_at: new Date(Date.now() + ttlMs),
+        ...extra,
     });
     return raw;
 }
@@ -51,12 +54,24 @@ export async function consumeToken(raw, type) {
     return db.AuthToken.findOneAndUpdate(
         { token_hash: hashToken(raw), type, used_at: null, expires_at: { $gt: new Date() } },
         { used_at: new Date() },
-        { new: true }
-    );
+        { returnDocument: 'after' }
+    ).lean();
 }
 
-export const revokeAllRefreshTokens = (userId) =>
-    db.AuthToken.updateMany({ user_id: userId, type: 'REFRESH', used_at: null }, { used_at: new Date() });
+/*
+ * Sessions. A session lives as long as it has at least one unexpired REFRESH row: rotation
+ * marks the old row used but keeps it, so there is no gap while a refresh is in flight.
+ * Ending a session deletes its rows, which also ends every access token carrying its sid.
+ */
+export const isSessionActive = (sessionId, userId) =>
+    typeof sessionId === 'string' && sessionId.length > 0 &&
+    db.AuthToken.exists({ type: 'REFRESH', session_id: sessionId, user_id: userId, expires_at: { $gt: new Date() } })
+        .then(Boolean);
+
+export const endSession = (sessionId) => db.AuthToken.deleteMany({ type: 'REFRESH', session_id: sessionId });
+
+// Ends every session of a user (password change or reset, suspension, Google linking).
+export const revokeAllRefreshTokens = (userId) => db.AuthToken.deleteMany({ user_id: userId, type: 'REFRESH' });
 
 export function setRefreshCookie(res, raw) {
     res.cookie(REFRESH_COOKIE, raw, {
@@ -70,11 +85,11 @@ export function setRefreshCookie(res, raw) {
 
 export const clearRefreshCookie = (res) => res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
 
-// Starts a session: rotating refresh cookie + short-lived access token (UAM-6).
-// Shared by password login, Google sign-in, 2FA verification and refresh.
-export async function startSession(res, user) {
-    setRefreshCookie(res, await issueToken(user._id, 'REFRESH', REFRESH_TTL_MS));
-    return { access_token: signAccessToken(user), user: publicUser(user) };
+// Starts a session, or continues one on refresh: rotating refresh cookie + short-lived access
+// token (UAM-6). Shared by password login, Google sign-in, 2FA verification and refresh.
+export async function startSession(res, user, sessionId = crypto.randomUUID()) {
+    setRefreshCookie(res, await issueToken(user._id, 'REFRESH', REFRESH_TTL_MS, { session_id: sessionId }));
+    return { access_token: signAccessToken(user, sessionId), user: publicUser(user) };
 }
 
 /* ---------- e-mailed 6-digit codes (two-factor login, enabling/disabling 2FA, deletion) ---------- */
@@ -108,7 +123,7 @@ export function findOpenChallenge(challenge, purpose) {
     return db.AuthToken.findOne({
         token_hash: hashToken(challenge), type: 'TWO_FACTOR', purpose,
         used_at: null, expires_at: { $gt: new Date() },
-    });
+    }).lean();
 }
 
 // Checks a code against its challenge. Every try counts (atomically, so parallel guesses can't
@@ -123,8 +138,8 @@ export async function verifyCodeChallenge(challenge, code, purpose) {
             used_at: null, expires_at: { $gt: new Date() }, attempts: { $lt: MAX_CODE_ATTEMPTS },
         },
         { $inc: { attempts: 1 } },
-        { new: true }
-    );
+        { returnDocument: 'after' }
+    ).lean();
     if (!record) return null;
     const ok = crypto.timingSafeEqual(Buffer.from(hashCode(code.trim())), Buffer.from(record.code_hash));
     if (ok || record.attempts >= MAX_CODE_ATTEMPTS) {
@@ -145,6 +160,10 @@ export function validateFullName(name) {
     if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) {
         return 'Full name must be 2–100 characters';
     }
+    // UAM-1: letters only (any alphabet), single spaces between words. Same rule as the sign-up form.
+    if (!/^\p{L}+( \p{L}+)*$/u.test(name.trim())) {
+        return 'Full name can only contain letters and spaces';
+    }
     return null;
 }
 
@@ -160,7 +179,6 @@ export function publicUser(u) {
         is_verified: u.is_verified,
         has_password: Boolean(u.password_hash),
         google_linked: Boolean(u.google_id),
-        two_factor_enabled: Boolean(u.two_factor_enabled),
         status: u.status,
         theme: u.theme,
         animation_speed: u.animation_speed,

@@ -1,64 +1,68 @@
-import type { ReactNode } from 'react'
-import { Outlet, Route, Routes } from 'react-router'
-import './App.css'
-import { sections } from './navigation.ts'
-import SectionPage from './components/SectionPage.tsx'
-import { GuestOnly, RequireRole } from './auth/guards.tsx'
-import AdminDashboard from './components/AdminDashboard.tsx'
-import ForgotPassword from './components/ForgotPassword.tsx'
-import GoogleCallback from './components/GoogleCallback.tsx'
-import Home from './components/Home.tsx'
-import LearnerDashboard from './components/LearnerDashboard.tsx'
-import Login from './components/Login.tsx'
-import Nav from './components/Nav.tsx'
-import ResetPassword from './components/ResetPassword.tsx'
-import SecuritySettings from './components/SecuritySettings.tsx'
-import Signup from './components/Signup.tsx'
-import VerifyEmail from './components/VerifyEmail.tsx'
+import { Toaster } from 'react-hot-toast'
+import { createBrowserRouter } from 'react-router'
+import { RouterProvider } from 'react-router/dom'
+import { RequireAuth } from './components/auth/RequireAuth'
+import { SiteLayout } from './components/layout/SiteLayout'
+import { AlgorithmPage } from './pages/AlgorithmPage'
+import { AuthCallbackPage } from './pages/AuthCallbackPage'
+import { AuthPage } from './pages/AuthPage'
+import { HomePage } from './pages/HomePage'
+import { NotFoundPage } from './pages/NotFoundPage'
+import { ResetPasswordPage } from './pages/ResetPasswordPage'
+import { SecuritySettingsPage } from './pages/SecuritySettingsPage'
+import { VerifyEmailPage } from './pages/VerifyEmailPage'
 
-// Dashboard items (navigation.ts) that already have a page; the rest show the placeholder.
-const builtPages: Record<string, ReactNode> = {
-  security: <SecuritySettings />,
-}
+/*
+ * Access: every route is public unless wrapped in <RequireAuth>, which sends guests to
+ * /login?next=…. Algorithm pages are public routes, but AlgorithmPage itself only shows
+ * an algorithm to a guest when it is open to guests (CAT-9, BR-2); the rest need an account.
+ */
+const router = createBrowserRouter([
+  // Auth pages stand alone: just the card, no site header or footer.
+  { path: '/login', element: <AuthPage key="login" mode="login" /> },
+  { path: '/signup', element: <AuthPage key="signup" mode="signup" /> },
+  { path: '/auth/callback', element: <AuthCallbackPage /> },
+  // Targets of the links in the verification and reset e-mails (backEnd/lib/mailer.js).
+  { path: '/verify-email', element: <VerifyEmailPage /> },
+  { path: '/reset-password', element: <ResetPasswordPage /> },
+  {
+    element: <SiteLayout />,
+    children: [
+      { path: '/', element: <HomePage /> },
+      { path: '/algorithms/:slug', element: <AlgorithmPage /> },
+      {
+        path: '/settings/security',
+        element: (
+          <RequireAuth>
+            <SecuritySettingsPage />
+          </RequireAuth>
+        ),
+      },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+])
 
 function App() {
   return (
     <>
-      <Nav />
-      <main>
-        <Routes>
-          {/* Everyone: shows a guest, learner or admin view */}
-          <Route path="/" element={<Home />} />
-
-          {/* Guests only */}
-          <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
-          <Route path="/signup" element={<GuestOnly><Signup /></GuestOnly>} />
-          <Route path="/forgot-password" element={<GuestOnly><ForgotPassword /></GuestOnly>} />
-
-          {/* Logged-in users with the right role; the guard covers every page below it */}
-          <Route path={sections.LEARNER.base} element={<RequireRole roles={['LEARNER']}><Outlet /></RequireRole>}>
-            <Route index element={<LearnerDashboard />} />
-            {sections.LEARNER.items.map((item) => (
-              <Route key={item.path} path={item.path} element={builtPages[item.path] ?? <SectionPage item={item} />} />
-            ))}
-          </Route>
-          <Route path={sections.ADMIN.base} element={<RequireRole roles={['ADMIN']}><Outlet /></RequireRole>}>
-            <Route index element={<AdminDashboard />} />
-            {sections.ADMIN.items.map((item) => (
-              <Route key={item.path} path={item.path} element={builtPages[item.path] ?? <SectionPage item={item} />} />
-            ))}
-          </Route>
-
-          {/* Link from the verification e-mail (backend lib/mailer.js) */}
-          <Route path="/verify-email" element={<VerifyEmail />} />
-          {/* Link from the password-reset e-mail; open to logged-in users too */}
-          <Route path="/reset-password" element={<ResetPassword />} />
-          {/* Where the backend sends the browser after Google sign-in */}
-          <Route path="/auth/callback" element={<GoogleCallback />} />
-
-          <Route path="*" element={<p>Page not found.</p>} />
-        </Routes>
-      </main>
+      <RouterProvider router={router} />
+      {/* Toasts follow the daisyUI theme through its CSS variables, so they work in light and dark. */}
+      <Toaster
+        position="top-center"
+        toastOptions={{
+          duration: 4000,
+          style: {
+            background: 'var(--color-base-100)',
+            color: 'var(--color-base-content)',
+            border: '1px solid var(--color-hairline)',
+            borderRadius: 'var(--radius-field)',
+            boxShadow: 'var(--shadow-overlay)',
+            fontSize: 'var(--text-small)',
+          },
+          error: { iconTheme: { primary: 'var(--color-error)', secondary: 'var(--color-error-content)' } },
+        }}
+      />
     </>
   )
 }

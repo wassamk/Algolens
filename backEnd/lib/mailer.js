@@ -11,6 +11,7 @@ const FROM = process.env.MAIL_FROM || 'AlgoLens <no-reply@algolens.local>';
 
 const transporter = process.env.SMTP_HOST
     ? nodemailer.createTransport({
+        pool: true,             // reuse SMTP connections instead of a new TLS handshake per e-mail
         host: process.env.SMTP_HOST,
         port: Number(process.env.SMTP_PORT || 587),
         secure: Number(process.env.SMTP_PORT) === 465,
@@ -96,8 +97,6 @@ export function sendPasswordResetEmail(user, token) {
 
 const CODE_PURPOSES = {
     LOGIN: { subject: 'Your AlgoLens login code', action: 'finish logging in' },
-    ENABLE: { subject: 'Turn on two-step login', action: 'turn on two-step login for your account' },
-    DISABLE: { subject: 'Turn off two-step login', action: 'turn off two-step login for your account' },
     DELETE: { subject: 'Confirm account deletion', action: 'permanently delete your AlgoLens account' },
 };
 

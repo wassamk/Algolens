@@ -1,150 +1,162 @@
-// Client for the AlgoLens backend (/api/v1). The backend's CORS policy allows this origin
-// with credentials, so the HTTP-only refresh-token cookie is sent on /auth requests.
+import axios, { AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
+import type { Session } from './auth'
 
-const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1'
+/*
+ * Shared axios client for the AlgoLens REST API (backEnd/, mounted at /api/v1).
+ *
+ * Auth model (backEnd/lib/auth.js):
+ * - Login, two-step verification and refresh return { access_token, user }. setSession()
+ *   keeps the 15-minute JWT only in memory (never in localStorage) and sends it as
+ *   `Authorization: Bearer`; onSessionChange() lets the auth store follow along.
+ * - The refresh token is an HTTP-only cookie scoped to /api/v1/auth, so every request
+ *   needs withCredentials. POST /auth/refresh rotates it and returns a new access token.
+ * - When a request gets 401 UNAUTHORIZED, the client refreshes once and retries it.
+ *   Concurrent 401s share one refresh call.
+ *
+ * Errors: the backend answers { error: { code, message, fields } }. Every rejection
+ * from this client is an ApiError with those fields, so callers never parse responses.
+ */
 
-// Error body returned by every backend route: { error: { code, message, fields } }
+export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1'
+
+export const api = axios.create({
+  baseURL: API_URL,
+  withCredentials: true,
+  timeout: 15_000,
+  headers: { Accept: 'application/json' },
+})
+
+/* ---------- Errors ---------- */
+
 export class ApiError extends Error {
-  status: number
-  code: string
-  fields?: Record<string, string>
+  readonly status: number
+  readonly code: string
+  readonly fields?: Record<string, string>
 
   constructor(status: number, code: string, message: string, fields?: Record<string, string>) {
     super(message)
+    this.name = 'ApiError'
     this.status = status
     this.code = code
     this.fields = fields
   }
 }
 
-// Access token lives in memory only (never localStorage); the refresh cookie restores it.
-let accessToken: string | null = null
-export const setAccessToken = (token: string | null) => { accessToken = token }
-export const getAccessToken = () => accessToken
+type ErrorBody = { error?: { code?: string; message?: string; fields?: Record<string, string> } }
 
-type Options = {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
-  body?: unknown
-  signal?: AbortSignal
-}
-
-async function send(path: string, { method = 'GET', body, signal }: Options): Promise<Response> {
-  const headers: Record<string, string> = {}
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`
-  const isForm = body instanceof FormData
-  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
-
-  return fetch(BASE_URL + path, {
-    method,
-    headers,
-    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
-    credentials: 'include',
-    signal,
-  })
-}
-
-async function parse<T>(res: Response): Promise<T> {
-  if (res.status === 204) return undefined as T
-  const data = await res.json().catch(() => null)
-  if (!res.ok) {
-    const e = data?.error
-    throw new ApiError(res.status, e?.code ?? 'HTTP_ERROR', e?.message ?? res.statusText, e?.fields)
+function toApiError(err: unknown): ApiError {
+  if (err instanceof ApiError) return err
+  if (axios.isCancel(err)) return new ApiError(0, 'CANCELLED', 'Request cancelled')
+  if (err instanceof AxiosError) {
+    const body = err.response?.data as ErrorBody | undefined
+    if (err.response) {
+      return new ApiError(
+        err.response.status,
+        body?.error?.code ?? 'HTTP_ERROR',
+        body?.error?.message ?? err.message,
+        body?.error?.fields,
+      )
+    }
+    // No response: server down, CORS refusal or timeout.
+    const code = err.code === 'ECONNABORTED' ? 'TIMEOUT' : 'NETWORK_ERROR'
+    return new ApiError(0, code, 'Cannot reach the AlgoLens server. Check your connection and try again.')
   }
-  return data as T
+  return new ApiError(0, 'UNKNOWN', err instanceof Error ? err.message : 'Unexpected error')
 }
 
-// One refresh at a time, shared by every request that hit a 401 together.
-let refreshing: Promise<boolean> | null = null
-export function refreshSession(): Promise<boolean> {
-  refreshing ??= fetch(`${BASE_URL}/auth/refresh`, { method: 'POST', credentials: 'include' })
-    .then(async (res) => {
-      if (!res.ok) { accessToken = null; return false }
-      accessToken = (await res.json()).access_token
-      return true
+/* ---------- Session (access token in memory) ---------- */
+
+let accessToken: string | null = null
+const sessionListeners = new Set<(session: Session | null) => void>()
+
+export function getAccessToken() {
+  return accessToken
+}
+
+/**
+ * Starts the client-side session (after login, two-step verification or refresh), or ends
+ * it with null. Every session change goes through here, and listeners such as the auth
+ * store are notified.
+ */
+export function setSession(session: Session | null) {
+  accessToken = session?.access_token ?? null
+  sessionListeners.forEach((fn) => fn(session))
+}
+
+/** Subscribes to session changes. Returns an unsubscribe function. */
+export function onSessionChange(fn: (session: Session | null) => void) {
+  sessionListeners.add(fn)
+  return () => {
+    sessionListeners.delete(fn)
+  }
+}
+
+api.interceptors.request.use((config) => {
+  if (accessToken && !config.headers.has('Authorization')) {
+    config.headers.set('Authorization', `Bearer ${accessToken}`)
+  }
+  return config
+})
+
+/* ---------- Refresh on 401 ---------- */
+
+type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean }
+
+let refreshing: Promise<Session | null> | null = null
+
+/**
+ * Exchanges the refresh cookie for a new session ({ access_token, user }); the backend
+ * rotates the cookie on every call. Resolves null when there is no valid session.
+ * Only an auth failure (401/403) ends the local session. A network error leaves it
+ * as it is, so a brief outage doesn't sign the user out.
+ *
+ * Tabs take turns (Web Locks): each refresh uses up the cookie it sends, so two tabs
+ * refreshing with the same cookie at once would sign one of them out. Inside the lock,
+ * each tab sends the cookie the previous tab's refresh left behind.
+ */
+export function refreshSession(): Promise<Session | null> {
+  refreshing ??= withRefreshLock(() => api.post<Session>('/auth/refresh', undefined, { _retried: true } as AxiosRequestConfig))
+    .then((res) => {
+      setSession(res.data)
+      return res.data
     })
-    .catch(() => false)
-    .finally(() => { refreshing = null })
+    .catch((err: unknown) => {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setSession(null)
+      return null
+    })
+    .finally(() => {
+      refreshing = null
+    })
   return refreshing
 }
 
-// Sends a request; on an expired access token it refreshes once and retries.
-export async function api<T>(path: string, options: Options = {}): Promise<T> {
-  let res = await send(path, options)
-  if (res.status === 401 && accessToken && !path.startsWith('/auth/')) {
-    if (await refreshSession()) res = await send(path, options)
+/** Runs `fn` while holding a lock shared by every tab of this site, where the browser has Web Locks. */
+function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  return locks ? locks.request('algolens-refresh', fn) : fn()
+}
+
+api.interceptors.response.use(undefined, async (err: unknown) => {
+  const error = toApiError(err)
+  const config = (err as AxiosError).config as RetriableConfig | undefined
+
+  // Only plain "session expired" 401s are retried. ACCOUNT_REQUIRED (guest opening a locked
+  // algorithm) and the auth endpoints themselves are answered as they are.
+  const canRetry =
+    error.status === 401 &&
+    error.code === 'UNAUTHORIZED' &&
+    config &&
+    !config._retried &&
+    !config.url?.startsWith('/auth/') &&
+    accessToken !== null
+
+  if (canRetry) {
+    const session = await refreshSession()
+    if (session) {
+      config._retried = true
+      config.headers.set('Authorization', `Bearer ${session.access_token}`)
+      return api.request(config)
+    }
   }
-  return parse<T>(res)
-}
-
-/* ---------- typed helpers for the auth flow ---------- */
-
-export type User = {
-  id: string
-  full_name: string
-  email: string
-  role: 'LEARNER' | 'ADMIN'
-  is_verified: boolean
-  has_password: boolean
-  google_linked: boolean
-  two_factor_enabled: boolean
-  status: 'ACTIVE' | 'SUSPENDED'
-  theme: 'LIGHT' | 'DARK' | 'SYSTEM'
-  animation_speed: number
-  created_at: string
-}
-
-type Session = { access_token: string; user: User }
-
-// Either logged in, or two-step login is on and a code was e-mailed.
-export type LoginResult = { user: User } | { challenge_token: string }
-
-export async function login(email: string, password: string): Promise<LoginResult> {
-  const res = await api<Session | { two_factor_required: true; challenge_token: string }>('/auth/login', {
-    method: 'POST',
-    body: { email, password },
-  })
-  if ('challenge_token' in res) return { challenge_token: res.challenge_token }
-  setAccessToken(res.access_token)
-  return { user: res.user }
-}
-
-// Second login step: the 6-digit code from the e-mail.
-export async function verifyTwoFactor(challenge_token: string, code: string) {
-  const res = await api<Session>('/auth/2fa/verify', { method: 'POST', body: { challenge_token, code } })
-  setAccessToken(res.access_token)
-  return res.user
-}
-
-// Sends a new code; the returned challenge replaces the old one.
-export const resendTwoFactor = (challenge_token: string) =>
-  api<{ challenge_token: string; message: string }>('/auth/2fa/resend', { method: 'POST', body: { challenge_token } })
-
-// A full-page navigation, not fetch: the browser goes to Google and comes back to /auth/callback.
-export const googleSignInUrl = `${BASE_URL}/auth/google`
-
-export const forgotPassword = (email: string) =>
-  api<{ message: string }>('/auth/forgot-password', { method: 'POST', body: { email } })
-
-export const resetPassword = (token: string, password: string) =>
-  api<{ message: string }>('/auth/reset-password', { method: 'POST', body: { token, password } })
-
-// Security settings: turning two-step login on/off is confirmed with an e-mailed code.
-export const requestTwoFactorChange = (enable: boolean) =>
-  api<{ challenge_token: string; message: string }>(enable ? '/me/2fa/enable' : '/me/2fa/disable', { method: 'POST' })
-
-export const confirmTwoFactorChange = (challenge_token: string, code: string) =>
-  api<{ user: User; message: string }>('/me/2fa/confirm', { method: 'POST', body: { challenge_token, code } })
-
-export const register = (full_name: string, email: string, password: string) =>
-  api<{ user: User; message: string }>('/auth/register', { method: 'POST', body: { full_name, email, password } })
-
-export async function logout() {
-  await api<void>('/auth/logout', { method: 'POST' })
-  setAccessToken(null)
-}
-
-// Call on app start: restores the session from the refresh cookie if there is one.
-export async function restoreSession(): Promise<User | null> {
-  if (!(await refreshSession())) return null
-  return (await api<{ user: User }>('/me')).user
-}
+  throw error
+})

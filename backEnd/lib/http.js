@@ -38,19 +38,31 @@ export function errorHandler(err, req, res, next) {
 }
 
 // SEC-6: strip MongoDB operator keys ($gt, $where, a.b) from request bodies.
-export function sanitizeBody(req, res, next) {
-    const clean = (v) => {
-        if (Array.isArray(v)) return v.map(clean);
-        if (v && typeof v === 'object') {
-            return Object.fromEntries(
-                Object.entries(v)
-                    .filter(([k]) => !k.startsWith('$') && !k.includes('.'))
-                    .map(([k, val]) => [k, clean(val)])
-            );
+// Works in place (no copy of every body). Kept values are never reassigned, so an own
+// '__proto__' key from JSON.parse stays an own data property and never hits the prototype setter.
+// Runs before multer: multipart fields (null-prototype objects) are not covered here.
+function stripOperatorKeys(v) {
+    if (Array.isArray(v)) {
+        for (let i = 0; i < v.length; i++) {
+            const item = v[i];
+            if (item !== null && typeof item === 'object') stripOperatorKeys(item);
         }
-        return v;
-    };
-    if (req.body) req.body = clean(req.body);
+        return;
+    }
+    for (const k in v) {
+        if (!Object.hasOwn(v, k)) continue;
+        if (k.charCodeAt(0) === 36 /* $ */ || k.includes('.')) {
+            delete v[k];
+            continue;
+        }
+        const val = v[k];
+        if (val !== null && typeof val === 'object') stripOperatorKeys(val);
+    }
+}
+
+export function sanitizeBody(req, res, next) {
+    const body = req.body;
+    if (body !== null && typeof body === 'object') stripOperatorKeys(body);
     next();
 }
 

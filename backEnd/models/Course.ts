@@ -11,4 +11,7 @@ export const courseSchema = new Schema({
 });
 
 
+// Catalogue: published courses in display order (GET /courses, visibleTopics $lookup).
+courseSchema.index({ is_published: 1, display_order: 1 });
+
 export const Course = mongoose.models.Course || model<InferSchemaType<typeof courseSchema>>('Course', courseSchema);

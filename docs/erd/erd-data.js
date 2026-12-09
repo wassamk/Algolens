@@ -10,14 +10,14 @@ const ENTITIES = {
   AUTH_TOKEN: { x: COL.a, y: 90, w: 236, rows: [
     ['PK', 'token_id', 'ObjectId'], ['FK', 'user_id', 'ObjectId'], ['UQ', 'token_hash', 'string'],
     ['', 'type', 'VERIFY | RESET | REFRESH | TWO_FACTOR'],
-    ['', 'purpose ?', 'LOGIN|ENABLE|DISABLE|DELETE', true],
+    ['', 'purpose ?', 'LOGIN | DELETE', true],
     ['', 'code_hash ?', 'string (HMAC)', true], ['', 'attempts', 'int', true],
+    ['', 'session_id ?', 'string (REFRESH)', true],
     ['', 'expires_at', 'date (TTL)'], ['', 'used_at ?', 'date'] ] },
   USER: { x: COL.a, y: 300, w: 236, rows: [
     ['PK', 'user_id', 'ObjectId'], ['', 'full_name', 'string'], ['UQ', 'email', 'string'],
     ['', 'password_hash ?', 'string'], ['UQ', 'google_id ?', 'string', true],
     ['', 'role', 'LEARNER | ADMIN'], ['', 'is_verified', 'bool'],
-    ['', 'two_factor_enabled', 'bool', true],
     ['', 'status', 'ACTIVE | SUSPENDED'], ['', 'locked_until ?', 'date'],
     ['', 'failed_login_attempts', 'int', true],
     ['', 'theme', 'LIGHT | DARK | SYSTEM', true],

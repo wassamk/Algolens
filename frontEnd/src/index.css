@@ -1,65 +1,26 @@
-/* Base styles: plain light theme */
+/*
+ * AlgoLens global stylesheet: the only CSS file main.tsx imports.
+ * Tailwind v4 has no tailwind.config.js; the CSS below configures it.
+ *
+ * Load order:
+ *   1. Fonts. Self-hosted through @fontsource, so the browser fetches no fonts from another site.
+ *   2. Tailwind and daisyUI.
+ *   3. Design system, from lowest level to highest:
+ *      tokens     raw values: colour ramp, type scale, spacing, radii, shadows
+ *      themes     daisyUI light and dark themes built from those tokens
+ *      base       default styles for plain HTML elements
+ *      primitives reusable layout and component classes (containers, buttons, links, frames)
+ */
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/source-serif-4";
 
-:root {
-  --text: #1c2433;
-  --muted: #5f6b80;
-  --border: #d9dee8;
-  --bg: #ffffff;
-  --surface: #f6f8fb;
-  --accent: #1e5bb8;
-  --warning: #b7791f;
-  --danger: #c62828;
-
-  font-family: system-ui, 'Segoe UI', Roboto, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 1.5;
-  color: var(--text);
-  background: var(--bg);
+@import "tailwindcss";
+/* Built-in daisyUI themes are off. Only the two themes in styles/themes.css are compiled. */
+@plugin "daisyui" {
+  themes: false;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  min-height: 100svh;
-}
-
-#root {
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-}
-
-h1,
-h2,
-h3 {
-  margin: 0 0 0.5em;
-  line-height: 1.2;
-}
-
-h1 { font-size: 2.25rem; }
-h2 { font-size: 1.5rem; }
-h3 { font-size: 1.125rem; }
-
-p {
-  margin: 0 0 1em;
-}
-
-a {
-  color: var(--accent);
-}
-
-img,
-svg {
-  display: block;
-  max-width: 100%;
-}
-
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
+@import "./styles/tokens.css";
+@import "./styles/themes.css";
+@import "./styles/base.css";
+@import "./styles/primitives.css";

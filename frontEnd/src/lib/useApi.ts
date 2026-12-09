@@ -1,25 +1,43 @@
 import { useEffect, useState } from 'react'
-import { api, ApiError } from './api'
+import { ApiError } from './api'
 
-export type ApiState<T> = { data?: T; error?: string; loading: boolean }
+export type ApiState<T> =
+  | { status: 'loading'; data: undefined; error: undefined }
+  | { status: 'success'; data: T; error: undefined }
+  | { status: 'error'; data: undefined; error: ApiError }
 
-// Loads a GET endpoint once per path; aborts if the component unmounts first.
-export function useApi<T>(path: string): ApiState<T> {
-  const [state, setState] = useState<ApiState<T>>({ loading: true })
+/**
+ * Runs an API call when the component mounts and again whenever `deps` change.
+ * When it re-runs or unmounts, it aborts the previous call, so a late response
+ * can't overwrite newer data. While `enabled` is false nothing is fetched and the
+ * state stays as it is ('loading' at first), for example until the session is known.
+ *
+ *   const courses = useApi((signal) => getCourses({ signal }), [])
+ */
+export function useApi<T>(
+  fetcher: (signal: AbortSignal) => Promise<T>,
+  deps: readonly unknown[],
+  { enabled = true }: { enabled?: boolean } = {},
+): ApiState<T> {
+  const [state, setState] = useState<ApiState<T>>({ status: 'loading', data: undefined, error: undefined })
 
   useEffect(() => {
-    const ctrl = new AbortController()
-    api<T>(path, { signal: ctrl.signal })
-      .then((data) => setState({ data, loading: false }))
-      .catch((err) => {
-        if (ctrl.signal.aborted) return
-        setState({
-          loading: false,
-          error: err instanceof ApiError ? err.message : 'Could not reach the server.',
-        })
-      })
-    return () => ctrl.abort()
-  }, [path])
+    if (!enabled) return
+    const controller = new AbortController()
+    fetcher(controller.signal).then(
+      (data) => {
+        if (!controller.signal.aborted) setState({ status: 'success', data, error: undefined })
+      },
+      (err: unknown) => {
+        if (controller.signal.aborted) return
+        const error = err instanceof ApiError ? err : new ApiError(0, 'UNKNOWN', String(err))
+        setState({ status: 'error', data: undefined, error })
+      },
+    )
+    return () => controller.abort()
+    // The caller owns the dependency list, as with useEffect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, enabled])
 
   return state
 }

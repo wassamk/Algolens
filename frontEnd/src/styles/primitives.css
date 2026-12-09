@@ -1,0 +1,219 @@
+/*
+ * Reusable primitives. Each @utility is a Tailwind utility, so variants work with it
+ * (md:grid-split, hover:…). For ready-made widgets (btn, card, input, tabs, menu,
+ * modal) use daisyUI. The themes and the button tuning below restyle them to match.
+ *
+ * Layout rules
+ * - Every page section is: <section class="section"><div class="container-page">…</div></section>.
+ *   section sets the vertical rhythm, container-page sets the width and side gutters.
+ * - Pick the narrowest container that fits: container-prose for reading,
+ *   container-content for forms and focused tools, container-page for grids and visualisers.
+ * - Cap body text at about 60 characters per line (measure); headings at 22–30ch.
+ * - Responsive behaviour comes from intrinsic layouts (grid-auto, cluster) and a single
+ *   breakpoint (md, 48rem) for two-column splits. Avoid per-breakpoint tweaks.
+ */
+
+/* ---------- Containers ---------- */
+
+@utility container-page {
+  width: 100%;
+  max-width: var(--container-page);
+  margin-inline: auto;
+  padding-inline: var(--gutter-page);
+}
+@utility container-content {
+  width: 100%;
+  max-width: calc(var(--container-content) + 2 * var(--gutter-page));
+  margin-inline: auto;
+  padding-inline: var(--gutter-page);
+}
+@utility container-prose {
+  width: 100%;
+  max-width: calc(var(--container-prose) + 2 * var(--gutter-page));
+  margin-inline: auto;
+  padding-inline: var(--gutter-page);
+}
+
+/* ---------- Vertical rhythm ---------- */
+
+@utility section {
+  padding-block: var(--space-section);
+}
+@utility section-sm {
+  padding-block: var(--space-section-sm);
+}
+@utility section-lg {
+  padding-block: var(--space-section-lg);
+}
+/* A tinted band that sets a section apart without a border. Use it on every other
+   section at most, so the page doesn't look striped. */
+@utility section-tint {
+  background-color: var(--color-base-200);
+}
+
+/* Vertical spacing between direct children.
+   Override the gap per element with [--flow-space:2rem]. */
+@utility flow {
+  & > * + * {
+    margin-block-start: var(--flow-space, 1em);
+  }
+}
+
+/* ---------- Responsive layout ---------- */
+
+/* Horizontal group that wraps on small screens: button rows, tags, nav items. */
+@utility cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cluster-gap, 0.75rem);
+}
+
+/* Card grid with no breakpoints: as many columns as fit, each at least --grid-min wide.
+   Override with [--grid-min:20rem]. */
+@utility grid-auto {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--grid-min, 16rem), 100%), 1fr));
+  gap: var(--gap-grid);
+}
+
+/* One column on mobile, two equal columns from md (48rem) up, for example text beside a visual. */
+@utility grid-split {
+  display: grid;
+  gap: var(--gap-grid);
+  align-items: center;
+  @media (width >= 48rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Readable line lengths */
+@utility measure {
+  max-inline-size: 60ch;
+}
+@utility measure-narrow {
+  max-inline-size: 30ch;
+}
+@utility measure-wide {
+  max-inline-size: 72ch;
+}
+
+/* ---------- Typography helpers ---------- */
+
+/* Small label above a heading */
+@utility eyebrow {
+  font-family: var(--font-sans);
+  font-size: var(--text-small);
+  line-height: var(--text-small--line-height);
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+/* Intro paragraph under a heading: larger and muted */
+@utility lead {
+  font-size: var(--text-lead);
+  line-height: var(--text-lead--line-height);
+  color: var(--color-muted);
+}
+
+/* Serif display headline. Use only once per page, for the hero heading. */
+@utility display {
+  font-family: var(--font-serif);
+  font-size: var(--text-display);
+  line-height: var(--text-display--line-height);
+  letter-spacing: var(--text-display--letter-spacing);
+  font-weight: 500;
+  text-wrap: balance;
+}
+
+/* ---------- Surfaces, borders, frames ---------- */
+
+/* Default card: hairline border, no shadow at rest. Add shadow-raised for hover. */
+@utility surface {
+  background-color: var(--color-base-100);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-box);
+}
+
+/* Product frame for screenshots and live algorithm visualisations: a large rounded,
+   tinted panel with padding that keeps the content clear of its edges. */
+@utility frame {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--color-base-200);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-frame);
+  padding: clamp(1rem, 0.43rem + 2.86vw, 3rem);
+}
+
+/* Hairline dividers between list items or panels. Named stack-divided rather than
+   divide-hairline because that name already belongs to Tailwind's divide-{color} utility. */
+@utility stack-divided {
+  & > * + * {
+    border-top: 1px solid var(--color-hairline);
+  }
+}
+
+/* ---------- Links ---------- */
+
+/* Inline link inside text: same colour as the text, with a quiet underline that gets darker on hover. */
+@utility link-inline {
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: var(--color-hairline-strong);
+  transition: text-decoration-color 150ms var(--ease-out-quart);
+  &:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+/* Navigation or secondary link: muted, no underline, full text colour on hover or when current. */
+@utility link-nav {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-weight: 500;
+  border-radius: var(--radius-field);
+  padding: 0.5rem 0.75rem;
+  transition: color 150ms var(--ease-out-quart), background-color 150ms var(--ease-out-quart);
+  &:hover,
+  &[aria-current="page"] {
+    color: var(--color-base-content);
+  }
+}
+
+/* ---------- Buttons (daisyUI .btn tuning) ----------
+ * Rules
+ * - Primary call to action: btn btn-neutral (near-black on light, near-white on dark).
+ * - Secondary: btn btn-line (transparent with a hairline border).
+ * - Tertiary: btn btn-ghost. Use btn-primary only for one key action in a tool, such as "Run".
+ * - Sizes: btn-sm (32px) in the header and dense toolbars, default (40px) everywhere else,
+ *   btn-lg (48px) only in the hero.
+ * - One neutral button per group. Put buttons in a cluster so they wrap on mobile.
+ *
+ * daisyUI declares .btn inside nested cascade layers, so the rules below win over it.
+ * The :where() wrapper gives them zero specificity, so Tailwind utilities
+ * such as font-semibold still win over them.
+ */
+@layer utilities {
+  :where(.btn) {
+    font-weight: 500;
+    letter-spacing: -0.005em;
+    --btn-p: 1.125rem;
+  }
+  :where(.btn-sm) {
+    --btn-p: 0.875rem;
+  }
+}
+
+@utility btn-line {
+  --btn-bg: transparent;
+  --btn-fg: var(--color-base-content);
+  --btn-border: var(--color-hairline-strong);
+  --btn-shadow: none;
+  &:hover {
+    --btn-bg: var(--color-base-200);
+    --btn-border: var(--color-hairline-strong);
+  }
+}

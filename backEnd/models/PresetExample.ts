@@ -19,5 +19,8 @@ export const presetExampleSchema = new Schema({
     expected_output: {type: Schema.Types.Mixed}
 })
 
+// Presets of one algorithm (GET /algorithms/:slug/presets).
+presetExampleSchema.index({ algorithm_id: 1 });
+
 export const PresetExample = mongoose.models.PresetExample || model<InferSchemaType<typeof presetExampleSchema>>('PresetExample', presetExampleSchema);
 

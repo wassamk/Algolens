@@ -12,5 +12,8 @@ export const datasetSchema = new Schema ({
 })
 
 
+// Built-in (owner_id null) and a learner's datasets by name; BR-8 upload count; account deletion.
+datasetSchema.index({ owner_id: 1, name: 1 });
+
 export const Dataset = mongoose.models.Dataset || model<InferSchemaType<typeof datasetSchema>>('Dataset', datasetSchema)
 

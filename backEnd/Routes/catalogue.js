@@ -3,7 +3,9 @@ import mongoose from 'mongoose';
 import { db } from '../models/index.ts';
 import { optionalAuth } from '../middleware/auth.js';
 import { qs, escapeRegex, badRequest } from '../lib/http.js';
-import { visibleTopicIds, findVisibleAlgorithm, assertCanOpen, isGuest, isLockedFor } from '../lib/catalogue.js';
+import {
+    visibleTopics, findVisibleAlgorithm, findVisibleAlgorithmWithContext, assertCanOpen, isGuest, isLockedFor,
+} from '../lib/catalogue.js';
 
 const router = express.Router();
 router.use(optionalAuth);
@@ -12,9 +14,19 @@ const DIFFICULTIES = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'];
 
 // CAT-1: published courses in admin order, with published topics and algorithm counts.
 router.get('/courses', async (req, res) => {
-    const courses = await db.Course.find({ is_published: true }).sort({ display_order: 1 }).lean();
-    const topics = await db.Topic.find({ is_published: true, course_id: { $in: courses.map((c) => c._id) } })
-        .sort({ display_order: 1 }).lean();
+    const [courses, publishedTopics] = await Promise.all([
+        db.Course.find({ is_published: true }).sort({ display_order: 1 }).lean(),
+        db.Topic.find({ is_published: true }).sort({ display_order: 1 }).lean(),
+    ]);
+    // Group published topics under their published course, keeping display order.
+    const topicsBy = new Map(courses.map((c) => [String(c._id), []]));
+    const topics = [];
+    for (const t of publishedTopics) {
+        const list = topicsBy.get(String(t.course_id));
+        if (!list) continue; // its course is not published
+        list.push(t);
+        topics.push(t);
+    }
     const counts = await db.Algorithm.aggregate([
         { $match: { is_published: true, topic_id: { $in: topics.map((t) => t._id) } } },
         { $group: {
@@ -27,14 +39,12 @@ router.get('/courses', async (req, res) => {
     res.json({
         courses: courses.map((c) => ({
             ...c,
-            topics: topics
-                .filter((t) => String(t.course_id) === String(c._id))
-                .map((t) => ({
-                    ...t,
-                    algorithm_count: countBy.get(String(t._id))?.count ?? 0,
-                    // how many of them a guest can open (accounts are paid)
-                    guest_algorithm_count: countBy.get(String(t._id))?.guest ?? 0,
-                })),
+            topics: topicsBy.get(String(c._id)).map((t) => ({
+                ...t,
+                algorithm_count: countBy.get(String(t._id))?.count ?? 0,
+                // how many of them a guest can open (accounts are paid)
+                guest_algorithm_count: countBy.get(String(t._id))?.guest ?? 0,
+            })),
         })),
     });
 });
@@ -48,41 +58,47 @@ router.get('/algorithms', async (req, res) => {
     const difficulty = qs(req.query.difficulty)?.toUpperCase();
     const bookmarked = qs(req.query.bookmarked) === 'true';
 
-    let topicIds = await visibleTopicIds();
+    // Validate before touching the database (same precedence as before: topic, then difficulty).
+    if (topic && !mongoose.isValidObjectId(topic)) throw badRequest('Invalid topic', { topic: 'Must be a valid id' });
+    if (difficulty && !DIFFICULTIES.includes(difficulty)) {
+        throw badRequest('Invalid difficulty', { difficulty: `One of ${DIFFICULTIES.join(', ')}` });
+    }
 
+    const [topics, bms] = await Promise.all([
+        visibleTopics(),
+        req.user ? db.Bookmark.find({ user_id: req.user._id }, 'algorithm_id').lean() : [],
+    ]);
+
+    let candidates = topics;
     if (course) {
-        const c = await db.Course.findOne(mongoose.isValidObjectId(course) ? { _id: course } : { code: course });
-        topicIds = c ? (await db.Topic.find({ course_id: c._id, _id: { $in: topicIds } }, '_id')).map((t) => t._id) : [];
+        // A course id (cast the way Mongoose casts it) or a course code (codes are unique).
+        if (mongoose.isValidObjectId(course)) {
+            const id = String(new mongoose.Types.ObjectId(course));
+            candidates = candidates.filter((t) => String(t.course_id) === id);
+        } else {
+            candidates = candidates.filter((t) => t.course.code === course);
+        }
     }
-    if (topic) {
-        if (!mongoose.isValidObjectId(topic)) throw badRequest('Invalid topic', { topic: 'Must be a valid id' });
-        topicIds = topicIds.filter((id) => String(id) === topic);
-    }
+    if (topic) candidates = candidates.filter((t) => String(t._id) === topic);
 
-    const filter = { is_published: true, topic_id: { $in: topicIds } };
-
-    if (difficulty) {
-        if (!DIFFICULTIES.includes(difficulty)) throw badRequest('Invalid difficulty', { difficulty: `One of ${DIFFICULTIES.join(', ')}` });
-        filter.difficulty = difficulty;
-    }
+    const filter = { is_published: true, topic_id: { $in: candidates.map((t) => t._id) } };
+    if (difficulty) filter.difficulty = difficulty;
 
     if (q) {
+        // Topics matched by their own name or their course's name or code. Only visible topics
+        // matter, because topic_id is already limited to visible topics above.
+        const local = new RegExp(escapeRegex(q), 'iu');
+        const matchingTopicIds = topics
+            .filter((t) => local.test(t.course.name) || local.test(t.course.code) || local.test(t.name))
+            .map((t) => t._id);
         const rx = new RegExp(escapeRegex(q), 'i');
-        const matchingCourses = await db.Course.find({ $or: [{ name: rx }, { code: rx }] }, '_id');
-        const matchingTopics = await db.Topic.find(
-            { $or: [{ name: rx }, { course_id: { $in: matchingCourses.map((c) => c._id) } }] }, '_id'
-        );
         filter.$or = [
             { name: rx }, { slug: rx }, { summary: rx },
-            { topic_id: { $in: matchingTopics.map((t) => t._id) } },
+            { topic_id: { $in: matchingTopicIds } },
         ];
     }
 
-    let bookmarkedIds = new Set();
-    if (req.user) {
-        const bms = await db.Bookmark.find({ user_id: req.user._id }, 'algorithm_id');
-        bookmarkedIds = new Set(bms.map((b) => String(b.algorithm_id)));
-    }
+    const bookmarkedIds = new Set(bms.map((b) => String(b.algorithm_id)));
     if (bookmarked) {
         filter._id = { $in: [...bookmarkedIds] };
     }
@@ -105,7 +121,7 @@ router.get('/algorithms', async (req, res) => {
 // Guests: only guest_access algorithms (401 ACCOUNT_REQUIRED otherwise), and no parameter
 // definitions, so they can only run the preset examples.
 router.get('/algorithms/:slug', async (req, res) => {
-    const algo = await findVisibleAlgorithm(req.params.slug);
+    const { algorithm: algo, topic, course } = await findVisibleAlgorithmWithContext(req.params.slug);
     assertCanOpen(req, algo);
     const guest = isGuest(req);
     const [parameters, presets, ratingStats, bookmark] = await Promise.all([
@@ -117,11 +133,9 @@ router.get('/algorithms/:slug', async (req, res) => {
         ]),
         req.user ? db.Bookmark.exists({ user_id: req.user._id, algorithm_id: algo._id }) : null,
     ]);
-    const topic = await db.Topic.findById(algo.topic_id).lean();
-    const course = topic && await db.Course.findById(topic.course_id).lean();
 
     res.json({
-        algorithm: algo.toObject(),
+        algorithm: algo,
         topic,
         course,
         parameters,

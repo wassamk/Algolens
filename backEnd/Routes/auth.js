@@ -2,9 +2,9 @@ import express from 'express';
 import { db } from '../models/index.ts';
 import {
     hashPassword, checkPassword, issueToken, consumeToken, hashToken,
-    revokeAllRefreshTokens, setRefreshCookie, clearRefreshCookie, validatePassword, validateFullName,
+    revokeAllRefreshTokens, endSession, clearRefreshCookie, validatePassword, validateFullName,
     normalizeEmail, isEmail, publicUser, startSession, issueCodeChallenge, findOpenChallenge,
-    verifyCodeChallenge, REFRESH_COOKIE, REFRESH_TTL_MS, VERIFY_TTL_MS, RESET_TTL_MS,
+    verifyCodeChallenge, REFRESH_COOKIE, VERIFY_TTL_MS, RESET_TTL_MS,
     MAX_FAILED_LOGINS, LOCK_MS,
 } from '../lib/auth.js';
 import { sendVerificationEmail, sendPasswordResetEmail, sendCodeEmail } from '../lib/mailer.js';
@@ -17,11 +17,22 @@ const APP_URL = process.env.APP_URL || 'http://localhost:5173';
 
 const isLocked = (user) => Boolean(user.locked_until && user.locked_until > new Date());
 
-// Second step of the login when two-step login is on: e-mail a code instead of starting the session.
+// SEC: two-step login is mandatory. Every login (password or Google) e-mails a code instead of
+// starting the session; POST /2fa/verify exchanges it for one.
 async function startTwoFactor(user) {
     const { challenge, code } = await issueCodeChallenge(user._id, 'LOGIN');
-    await sendCodeEmail(user, code, 'LOGIN');
+    try {
+        await sendCodeEmail(user, code, 'LOGIN');
+    } catch (err) {
+        throw mailFailed(err);
+    }
     return challenge;
+}
+
+// The mail server refused or could not be reached: log the cause, tell the client plainly.
+function mailFailed(err) {
+    console.error(`[mail] ${err.message}`);
+    return new HttpError(503, 'MAIL_FAILED', 'We could not send the e-mail right now. Please try again in a few minutes.');
 }
 
 // UAM-1..4: register a learner and send a verification link.
@@ -49,21 +60,32 @@ router.post('/register', async (req, res) => {
         status: 'ACTIVE',
         created_at: new Date(),
     });
-    const token = await issueToken(user._id, 'VERIFY', VERIFY_TTL_MS);
-    await sendVerificationEmail(user, token);
+    // UAM-3: an account is only kept if its verification e-mail went out. Otherwise it is removed,
+    // so signing up again with the same address works instead of answering EMAIL_TAKEN.
+    try {
+        await sendVerificationEmail(user, await issueToken(user._id, 'VERIFY', VERIFY_TTL_MS));
+    } catch (err) {
+        await Promise.all([
+            db.AuthToken.deleteMany({ user_id: user._id }),
+            db.User.deleteOne({ _id: user._id }),
+        ]);
+        throw mailFailed(err);
+    }
     res.status(201).json({ user: publicUser(user), message: 'Check your e-mail to verify your account.' });
 });
 
 router.post('/verify-email', async (req, res) => {
     const record = await consumeToken(req.body?.token, 'VERIFY');
     if (!record) throw badRequest('This verification link is invalid or has expired', { token: 'Invalid or expired' });
-    await db.User.updateOne({ _id: record.user_id }, { is_verified: true });
-    res.json({ message: 'E-mail verified. You can now log in.' });
+    const user = await db.User.findByIdAndUpdate(record.user_id, { is_verified: true }, { returnDocument: 'after' }).lean();
+    // The e-mail lets the page tell when the browser is signed in to a different account.
+    // Only someone holding the link (from that inbox) gets it.
+    res.json({ message: 'E-mail verified. You can now log in.', email: user?.email ?? null });
 });
 
 // UAM-4: request a new link. Neutral response so e-mail existence isn't revealed.
 router.post('/resend-verification', async (req, res) => {
-    const user = await db.User.findOne({ email: normalizeEmail(req.body?.email) });
+    const user = await db.User.findOne({ email: normalizeEmail(req.body?.email) }).lean();
     if (user && !user.is_verified) {
         await db.AuthToken.updateMany({ user_id: user._id, type: 'VERIFY', used_at: null }, { used_at: new Date() });
         await sendVerificationEmail(user, await issueToken(user._id, 'VERIFY', VERIFY_TTL_MS));
@@ -102,14 +124,11 @@ router.post('/login', credentialLimiter, async (req, res) => {
     user.locked_until = undefined;
     await user.save();
 
-    if (user.two_factor_enabled) {
-        return res.json({
-            two_factor_required: true,
-            challenge_token: await startTwoFactor(user),
-            message: 'We e-mailed you a 6-digit code.',
-        });
-    }
-    res.json(await startSession(res, user));
+    res.json({
+        two_factor_required: true,
+        challenge_token: await startTwoFactor(user),
+        message: 'We e-mailed you a 6-digit code.',
+    });
 });
 
 // Two-step login: exchange the challenge token + e-mailed code for a session.
@@ -123,6 +142,15 @@ router.post('/2fa/verify', credentialLimiter, async (req, res) => {
     if (!user) throw unauthorized('Account no longer exists');
     if (user.status === 'SUSPENDED') throw forbidden('Account is suspended');
     if (isLocked(user)) throw new HttpError(423, 'ACCOUNT_LOCKED', 'Your account is temporarily locked.');
+    // UAM-3: the code only goes to the account's e-mail, so entering it proves the user owns the
+    // address, just as the verification link does. The now redundant link is closed.
+    if (!user.is_verified) {
+        user.is_verified = true;
+        await Promise.all([
+            user.save(),
+            db.AuthToken.updateMany({ user_id: user._id, type: 'VERIFY', used_at: null }, { used_at: new Date() }),
+        ]);
+    }
     res.json(await startSession(res, user));
 });
 
@@ -130,7 +158,7 @@ router.post('/2fa/verify', credentialLimiter, async (req, res) => {
 router.post('/2fa/resend', resetRequestLimiter, async (req, res) => {
     const record = await findOpenChallenge(req.body?.challenge_token, 'LOGIN');
     if (!record) throw unauthorized('This login attempt has expired. Please log in again.');
-    const user = await db.User.findById(record.user_id);
+    const user = await db.User.findById(record.user_id).lean();
     if (!user || user.status === 'SUSPENDED') throw unauthorized('This login attempt has expired. Please log in again.');
     res.json({ challenge_token: await startTwoFactor(user), message: 'We e-mailed you a new code.' });
 });
@@ -215,13 +243,9 @@ router.get('/google/callback', async (req, res) => {
     if (user.status === 'SUSPENDED') return backToLogin(res, 'suspended');
     if (isLocked(user)) return backToLogin(res, 'locked');
 
-    if (user.two_factor_enabled) {
-        // Fragment, not query: it is never sent to a server or written to access logs.
-        return res.redirect(`${APP_URL}/login#challenge=${encodeURIComponent(await startTwoFactor(user))}`);
-    }
-    // The page at /auth/callback picks the session up through /auth/refresh.
-    setRefreshCookie(res, await issueToken(user._id, 'REFRESH', REFRESH_TTL_MS));
-    res.redirect(`${APP_URL}/auth/callback`);
+    // Two-step login applies to Google too. Fragment, not query: it is never sent to a server
+    // or written to access logs.
+    res.redirect(`${APP_URL}/login#challenge=${encodeURIComponent(await startTwoFactor(user))}`);
 });
 
 // Rotates the refresh token and returns a new access token.
@@ -236,14 +260,18 @@ router.post('/refresh', async (req, res) => {
         clearRefreshCookie(res);
         throw unauthorized('Session expired, please log in again');
     }
-    res.json(await startSession(res, user));
+    // Same session, new refresh token. Rows from before sessions had ids start a new one.
+    res.json(await startSession(res, user, record.session_id ?? undefined));
 });
 
-// UAM-9: revoke the current refresh token.
+// UAM-9: end the current session. Every tab shares it (one refresh cookie), so all of them
+// lose access: their access tokens are refused from the next request on.
 router.post('/logout', async (req, res) => {
     const raw = req.cookies?.[REFRESH_COOKIE];
     if (typeof raw === 'string') {
-        await db.AuthToken.updateOne({ token_hash: hashToken(raw), type: 'REFRESH' }, { used_at: new Date() });
+        const record = await db.AuthToken.findOne({ token_hash: hashToken(raw), type: 'REFRESH' }, 'session_id').lean();
+        if (record?.session_id) await endSession(record.session_id);
+        else if (record) await db.AuthToken.deleteOne({ _id: record._id });
     }
     clearRefreshCookie(res);
     res.status(204).end();
@@ -251,7 +279,7 @@ router.post('/logout', async (req, res) => {
 
 // UAM-8 / stimulus 4: same neutral message whether or not the account exists.
 router.post('/forgot-password', resetRequestLimiter, async (req, res) => {
-    const user = await db.User.findOne({ email: normalizeEmail(req.body?.email) });
+    const user = await db.User.findOne({ email: normalizeEmail(req.body?.email) }).lean();
     if (user && user.status === 'ACTIVE') {
         await sendPasswordResetEmail(user, await issueToken(user._id, 'RESET', RESET_TTL_MS));
     }

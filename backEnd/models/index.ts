@@ -34,6 +34,11 @@ import type {
 
 const uri = process.env.MONGODB_URI;
 
+// On the dev machine Node's own DNS lookup refuses the SRV query that mongodb+srv://
+// needs (ECONNREFUSED querySrv), so resolve through the servers listed in DNS_SERVERS.
+const dnsServers = process.env.DNS_SERVERS?.split(',').map((s) => s.trim()).filter(Boolean);
+if (dnsServers?.length) dns.setServers(dnsServers);
+
 
 let connectionPromise: Promise<typeof mongoose> | null = null;
 

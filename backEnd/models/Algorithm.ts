@@ -19,4 +19,7 @@ export const algorithmSchema = new Schema({
     guest_access: { type: Boolean, required: true, default: false }
 });
 
+// Catalogue listing: published algorithms of visible topics, sorted by name; admin delete check (topic has algorithms).
+algorithmSchema.index({ topic_id: 1, is_published: 1, name: 1 });
+
 export const Algorithm = mongoose.models.Algorithm || model<InferSchemaType<typeof algorithmSchema>>('Algorithm', algorithmSchema)

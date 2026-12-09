@@ -86,8 +86,10 @@ crud('algorithms', {
             db.Feedback.exists({ algorithm_id: a._id }),
         ]);
         if (run || bm || fb) throw conflict('This algorithm is in use and can only be unpublished');
-        await db.AlgorithmParameter.deleteMany({ algorithm_id: a._id });
-        await db.PresetExample.deleteMany({ algorithm_id: a._id });
+        await Promise.all([
+            db.AlgorithmParameter.deleteMany({ algorithm_id: a._id }),
+            db.PresetExample.deleteMany({ algorithm_id: a._id }),
+        ]);
     },
 });
 
@@ -136,6 +138,10 @@ router.delete('/datasets/:id', async (req, res) => {
 
 /* ---------- Users (ADM-6, BR-5) ---------- */
 
+const USER_DEFAULTS = Object.fromEntries(
+    ['theme', 'animation_speed'].map((p) => [p, db.User.schema.path(p).defaultValue])
+);
+
 router.get('/users', async (req, res) => {
     const filter = {};
     const q = qs(req.query.q)?.trim();
@@ -147,8 +153,9 @@ router.get('/users', async (req, res) => {
     if (role) filter.role = role;
     const status = qs(req.query.status);
     if (status) filter.status = status;
-    const users = await db.User.find(filter).sort({ created_at: -1 }).limit(200);
-    res.json({ users: users.map(publicUser) });
+    const users = await db.User.find(filter).sort({ created_at: -1 }).limit(200).lean();
+    // lean() skips schema defaults; fill the ones publicUser reads, as a hydrated document would.
+    res.json({ users: users.map((u) => publicUser({ ...USER_DEFAULTS, ...u })) });
 });
 
 router.get('/users/:id', async (req, res) => {
@@ -163,8 +170,10 @@ async function setStatus(req, res, status) {
     if (user.role === 'ADMIN') throw forbidden('Administrators cannot suspend or reactivate other administrators');
     user.status = status;
     await user.save();
-    if (status === 'SUSPENDED') await revokeAllRefreshTokens(user._id);
-    await audit(req, status === 'SUSPENDED' ? 'SUSPEND' : 'ACTIVATE', 'USER', user._id);
+    await Promise.all([
+        status === 'SUSPENDED' ? revokeAllRefreshTokens(user._id) : null,
+        audit(req, status === 'SUSPENDED' ? 'SUSPEND' : 'ACTIVATE', 'USER', user._id),
+    ]);
     res.json({ user: publicUser(user) });
 }
 
@@ -194,7 +203,7 @@ router.patch('/feedback/:id', async (req, res) => {
     if (!['OPEN', 'IN_REVIEW', 'RESOLVED'].includes(status)) {
         throw badRequest('Invalid status', { status: 'One of OPEN, IN_REVIEW, RESOLVED' });
     }
-    const fb = await db.Feedback.findByIdAndUpdate(assertObjectId(req.params.id), { status }, { new: true });
+    const fb = await db.Feedback.findByIdAndUpdate(assertObjectId(req.params.id), { status }, { returnDocument: 'after' });
     if (!fb) throw notFound('Feedback');
     await audit(req, 'UPDATE', 'FEEDBACK', fb._id);
     res.json({ feedback: fb });

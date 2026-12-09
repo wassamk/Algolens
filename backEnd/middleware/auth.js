@@ -1,5 +1,5 @@
 import { db } from '../models/index.ts';
-import { verifyAccessToken } from '../lib/auth.js';
+import { verifyAccessToken, isSessionActive } from '../lib/auth.js';
 import { unauthorized, forbidden } from '../lib/http.js';
 
 async function loadUser(req) {
@@ -12,7 +12,17 @@ async function loadUser(req) {
     } catch {
         throw unauthorized('Invalid or expired access token');
     }
-    const user = await db.User.findById(payload.sub);
+    // The session must still exist: after a logout (in any tab), a password change or a
+    // suspension, its access tokens stop working at once. The client then tries a refresh,
+    // which fails too, and signs the user out.
+    // Tokens without a sid are refused before any query (as before). Otherwise the session check
+    // and the user lookup run in parallel: one round trip instead of two, same order of checks.
+    if (typeof payload.sid !== 'string' || !payload.sid) throw unauthorized('Your session has ended');
+    const [active, user] = await Promise.all([
+        isSessionActive(payload.sid, payload.sub),
+        db.User.findById(payload.sub),      // hydrated: routes call req.user.save()
+    ]);
+    if (!active) throw unauthorized('Your session has ended');
     if (!user) throw unauthorized('Account no longer exists');
     if (user.status === 'SUSPENDED') throw forbidden('Account is suspended');
     return user;

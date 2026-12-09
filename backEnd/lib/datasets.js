@@ -29,15 +29,21 @@ const bucket = () => new mongoose.mongo.GridFSBucket(mongoose.connection.db, { b
 
 const isNumeric = (v) => v.trim() !== '' && Number.isFinite(Number(v));
 
+// One pass per column: count empty cells and stop testing numbers after the first non-numeric value.
 function describeColumns(header, rows) {
     return header.map((name, i) => {
-        const values = rows.map((r) => r[i] ?? '');
-        const present = values.filter((v) => v !== '');
-        return {
-            name,
-            type: present.length && present.every(isNumeric) ? 'numeric' : 'categorical',
-            missing: values.length - present.length,
-        };
+        let missing = 0;
+        let present = 0;
+        let numeric = true;
+        for (const r of rows) {
+            const v = r[i] ?? '';
+            if (v === '') missing++;
+            else {
+                present++;
+                if (numeric && !isNumeric(v)) numeric = false;
+            }
+        }
+        return { name, type: present && numeric ? 'numeric' : 'categorical', missing };
     });
 }
 
@@ -96,7 +102,7 @@ export async function removeFile(fileRef) {
 }
 
 export async function removeDatasetsOwnedBy(ownerId) {
-    const sets = await db.Dataset.find({ owner_id: ownerId }, 'file_ref');
+    const sets = await db.Dataset.find({ owner_id: ownerId }, 'file_ref').lean();
     await Promise.all(sets.map((d) => removeFile(d.file_ref)));
     await db.Dataset.deleteMany({ owner_id: ownerId });
 }

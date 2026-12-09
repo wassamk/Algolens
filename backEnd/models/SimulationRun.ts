@@ -16,4 +16,11 @@ export const simulationRunSchema = new Schema({
     started_at: {type: Date, required: true, default: Date.now}
 })
 
+// Admin stats: runs over a date range.
+simulationRunSchema.index({ started_at: 1 });
+// Admin delete check (algorithm referenced by runs) and per-algorithm stats.
+simulationRunSchema.index({ algorithm_id: 1 });
+// A learner's runs (GET /me/runs, account deletion).
+simulationRunSchema.index({ user_id: 1 });
+
 export const SimulationRun = mongoose.models.SimulationRun || model<InferSchemaType<typeof simulationRunSchema>>('SimulationRun', simulationRunSchema);
