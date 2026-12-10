@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { onSessionChange, refreshSession, setSession } from '../lib/api'
+import { onSessionChange, setSession } from '../lib/api'
 import * as auth from '../lib/auth'
 import { announce, onAuthMessage } from '../lib/authSync'
 import type { LoginResult, ProfilePatch, PublicUser } from '../lib/auth'
@@ -7,11 +7,11 @@ import type { LoginResult, ProfilePatch, PublicUser } from '../lib/auth'
 /*
  * Who is signed in.
  *
- * - The store follows the session in lib/api.ts through onSessionChange(). Login,
- *   two-step verification, a refresh started by the 401 interceptor, and logout all
- *   update it the same way, so the store and the axios client never disagree.
- * - Nothing is persisted. The access token lives only in memory, and after a reload init()
- *   restores the session from the HTTP-only refresh cookie.
+ * - The store follows the session in lib/api.ts through onSessionChange(). The login code,
+ *   a session that ended on the server (401 from any request), and logout all update it the
+ *   same way, so the store and the axios client never disagree.
+ * - Nothing is persisted. The session is an HTTP-only cookie (Better Auth), and after a reload
+ *   init() asks the server who that cookie belongs to (GET /me).
  * - status 'unknown' means "not checked yet". The UI shows a neutral placeholder until
  *   init() settles, instead of flashing "Log in" for a signed-in user.
  * - Tabs stay in step (lib/authSync.ts): logging out in one tab signs every tab out, and
@@ -25,15 +25,16 @@ export type AuthStatus = 'unknown' | 'authenticated' | 'guest'
 type AuthState = {
   user: PublicUser | null
   status: AuthStatus
-  /** Restores the session from the refresh cookie. Safe to call more than once. */
+  /** Restores the session from the session cookie. Safe to call more than once. */
   init: () => Promise<void>
   login: (email: string, password: string) => Promise<LoginResult>
-  verifyTwoFactor: (challengeToken: string, code: string) => Promise<void>
+  /** Finishes a login (password or Google) with the e-mailed code. */
+  verifyTwoFactor: (code: string) => Promise<void>
   logout: () => Promise<void>
   /**
    * Confirms with the server that the session is still alive (GET /me). If it has ended
-   * (logged out elsewhere, password changed, account suspended), the refresh that follows
-   * fails and the store becomes 'guest'. Does nothing for guests or if checked very recently.
+   * (logged out elsewhere, password reset, account suspended), the 401 turns the store
+   * into 'guest'. Does nothing for guests or if checked very recently.
    */
   checkSession: () => Promise<void>
   /** Saves profile changes on the server (PATCH /me) and stores the updated user. */
@@ -56,18 +57,18 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       // A logout that never reached the server is finished first; until it is, the old
       // session must not be restored from the cookie (lib/auth.ts, finishPendingLogout).
       if (!(await auth.finishPendingLogout())) return set({ user: null, status: 'guest' })
-      const session = await refreshSession()
-      // A successful refresh already updated the store through onSessionChange.
+      // A session found already updated the store through onSessionChange.
       // No session (or the server is unreachable) means the visitor browses as a guest.
-      if (!session) set({ user: null, status: 'guest' })
+      const user = await auth.restoreSession().catch(() => null)
+      if (!user) set({ user: null, status: 'guest' })
     })()),
 
   login: (email, password) => auth.login(email, password),
 
-  verifyTwoFactor: async (challengeToken, code) => {
+  verifyTwoFactor: async (code) => {
     // End a previous account's session that a failed logout left behind, before replacing it.
     await auth.finishPendingLogout()
-    await auth.verifyTwoFactor(challengeToken, code)
+    await auth.verifyTwoFactor(code)
     auth.clearLogoutPending()
     announce({ type: 'login' })
   },
@@ -88,8 +89,8 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     try {
       set({ user: await auth.getMe() })
     } catch {
-      // An ended session was already handled by the 401 interceptor (refresh fails, the
-      // session is cleared). A network error keeps the session, as everywhere else.
+      // An ended session was already handled by the 401 interceptor (the session is
+      // cleared). A network error keeps the session, as everywhere else.
     }
   },
 
@@ -114,8 +115,10 @@ onAuthMessage((message) => {
   const { status } = useAuthStore.getState()
   // Another tab logged out: the server session is gone, so drop ours without asking.
   if (message.type === 'logout' && status !== 'guest') setSession(null)
-  // Another tab logged in: the shared refresh cookie now holds a session, so use it.
-  if (message.type === 'login' && status !== 'authenticated' && !auth.isLogoutPending()) void refreshSession()
+  // Another tab logged in: the shared session cookie now names a session, so use it.
+  if (message.type === 'login' && status !== 'authenticated' && !auth.isLogoutPending()) {
+    void auth.restoreSession().catch(() => undefined)
+  }
 })
 
 /* ---------- Selectors ---------- */

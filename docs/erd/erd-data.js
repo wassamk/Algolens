@@ -3,29 +3,41 @@
 // ---------------------------------------------------------------------------
 // Data. key: PK | FK | UQ | '' ; '?' at the end of a name = optional ; new: true = highlighted
 // ---------------------------------------------------------------------------
-const SUBTITLE = 'MongoDB data model: 13 entities in three groups — accounts & administration, course content, learning activity · v2, updated 8 Dec 2026 to match the backend models';
+const SUBTITLE = 'MongoDB data model: 16 entities in three groups — accounts & administration, course content, learning activity · v3, updated 10 Dec 2026: authentication moved to Better Auth';
 
 const COL = { a: 32, b: 360, c: 690, d: 1052 };
 const ENTITIES = {
-  AUTH_TOKEN: { x: COL.a, y: 90, w: 236, rows: [
-    ['PK', 'token_id', 'ObjectId'], ['FK', 'user_id', 'ObjectId'], ['UQ', 'token_hash', 'string'],
-    ['', 'type', 'VERIFY | RESET | REFRESH | TWO_FACTOR'],
-    ['', 'purpose ?', 'LOGIN | DELETE', true],
-    ['', 'code_hash ?', 'string (HMAC)', true], ['', 'attempts', 'int', true],
-    ['', 'session_id ?', 'string (REFRESH)', true],
-    ['', 'expires_at', 'date (TTL)'], ['', 'used_at ?', 'date'] ] },
-  USER: { x: COL.a, y: 300, w: 236, rows: [
+  // Better Auth's collections (sessions, accounts, verifications, twofactors) keep its own
+  // camelCase field names; see backEnd/lib/betterAuth.js.
+  SESSION: { x: COL.a, y: 90, w: 236, rows: [
+    ['PK', '_id', 'ObjectId', true], ['FK', 'userId', 'ObjectId', true], ['UQ', 'token', 'string (in the cookie)', true],
+    ['', 'expiresAt', 'date (TTL)', true], ['', 'ipAddress, userAgent ?', 'string', true],
+    ['', 'createdAt', 'date', true], ['', 'updatedAt', 'date', true] ] },
+  USER: { x: COL.a, y: 256, w: 236, rows: [
     ['PK', 'user_id', 'ObjectId'], ['', 'full_name', 'string'], ['UQ', 'email', 'string'],
-    ['', 'password_hash ?', 'string'], ['UQ', 'google_id ?', 'string', true],
-    ['', 'role', 'LEARNER | ADMIN'], ['', 'is_verified', 'bool'],
-    ['', 'status', 'ACTIVE | SUSPENDED'], ['', 'locked_until ?', 'date'],
-    ['', 'failed_login_attempts', 'int', true],
-    ['', 'theme', 'LIGHT | DARK | SYSTEM', true],
-    ['', 'animation_speed', 'number (0.25–4)', true],
-    ['', 'created_at', 'date'] ] },
-  AUDIT_LOG: { x: COL.a, y: 594, w: 236, rows: [
+    ['', 'is_verified', 'bool'], ['', 'image ?', 'string (URL)', true],
+    ['', 'role', 'LEARNER | ADMIN'], ['', 'status', 'ACTIVE | SUSPENDED'],
+    ['', 'two_factor_enabled', 'bool (always true)', true],
+    ['', 'locked_until ?', 'date'], ['', 'failed_login_attempts', 'int'],
+    ['', 'theme', 'LIGHT | DARK | SYSTEM'], ['', 'animation_speed', 'number (0.25–4)'],
+    ['', 'created_at', 'date'], ['', 'updated_at', 'date', true] ] },
+  ACCOUNT: { x: COL.a, y: 534, w: 236, rows: [
+    ['PK', '_id', 'ObjectId', true], ['FK', 'userId', 'ObjectId', true],
+    ['', 'providerId', 'credential | google', true], ['', 'accountId', 'provider user id', true],
+    ['', 'password ?', 'bcrypt hash', true], ['', 'OAuth tokens ?', 'access, refresh, id', true],
+    ['', 'token expiries, scope ?', 'date, string', true],
+    ['', 'createdAt', 'date', true], ['', 'updatedAt', 'date', true] ] },
+  VERIFICATION: { x: COL.a, y: 732, w: 236, rows: [
+    ['PK', '_id', 'ObjectId', true], ['', 'identifier', 'reset / 2fa / code key', true],
+    ['', 'value', 'user id or hash', true], ['', 'expiresAt', 'date (TTL)', true],
+    ['', 'createdAt', 'date', true], ['', 'updatedAt', 'date', true] ] },
+  AUDIT_LOG: { x: COL.c, y: 729, w: 236, rows: [
     ['PK', 'log_id', 'ObjectId'], ['FK', 'admin_id', 'ObjectId'], ['', 'action', 'string'],
     ['', 'target_type', 'string'], ['', 'target_id', 'ObjectId'], ['', 'created_at', 'date'] ] },
+  TWO_FACTOR: { x: COL.d, y: 790, rows: [
+    ['PK', '_id', 'ObjectId', true], ['FK', 'userId', 'ObjectId', true], ['', 'secret', 'string (encrypted)', true],
+    ['', 'backupCodes', 'string (encrypted)', true], ['', 'verified', 'bool', true],
+    ['', 'failedVerificationCount', 'int', true], ['', 'lockedUntil ?', 'date', true] ] },
 
   DATASET: { x: COL.b, y: 90, rows: [
     ['PK', 'dataset_id', 'ObjectId'], ['FK', 'owner_id ?', 'ObjectId'], ['', 'name', 'string'],
@@ -56,7 +68,7 @@ const ENTITIES = {
     ['', 'time_best', 'string'], ['', 'time_average', 'string'], ['', 'time_worst', 'string'],
     ['', 'space_complexity', 'string'], ['', 'difficulty', 'BEGINNER | INTERM. | ADVANCED'],
     ['', 'max_input_size', 'int'], ['', 'is_published', 'bool'],
-    ['', 'guest_access', 'bool', true] ] },
+    ['', 'guest_access', 'bool'] ] },
 
   ALGORITHM_PARAMETER: { x: COL.d, y: 420, rows: [
     ['PK', 'param_id', 'ObjectId'], ['FK', 'algorithm_id', 'ObjectId'], ['', 'name', 'string'],
@@ -72,8 +84,10 @@ const ENTITIES = {
 // route: 'v' = vertical between stacked cards; 'h' = horizontal via bus x (optional), with
 // fromY / toRow choosing where the line attaches.
 const LINKS = [
-  { from: 'USER', to: 'AUTH_TOKEN', route: 'up', fromEnd: 'one', toEnd: 'many', label: 'has' },
-  { from: 'USER', to: 'AUDIT_LOG', route: 'down', fromEnd: 'one', toEnd: 'many', label: 'admin performs' },
+  { from: 'USER', to: 'SESSION', route: 'up', fromEnd: 'one', toEnd: 'many', label: 'signs in as' },
+  { from: 'USER', to: 'ACCOUNT', route: 'down', fromEnd: 'one', toEnd: 'many', label: 'signs in with' },
+  // Through the gap between SIMULATION_RUN and EXPORT.
+  { from: 'USER', fromRow: 'role', to: 'AUDIT_LOG', toRow: 'admin_id', bus: 322, fromEnd: 'one', toEnd: 'many', label: 'admin performs' },
   { from: 'USER', fromRow: 0, to: 'DATASET', toRow: 'owner_id ?', bus: 300, fromEnd: 'zeroOne', toEnd: 'many', label: 'uploads' },
   { from: 'USER', to: 'BOOKMARK', toRow: 'user_id', fromEnd: 'one', toEnd: 'many', label: 'saves' },
   { from: 'USER', to: 'FEEDBACK', toRow: 'user_id ?', fromEnd: 'zeroOne', toEnd: 'many', label: 'submits' },
@@ -95,11 +109,12 @@ const NOTES = [
   'BOOKMARK: one per (user_id, algorithm_id)',
   'DATASET: owner_id empty = built-in dataset',
   'AUDIT_LOG.admin_id: users with role ADMIN',
-  'SIMULATION_RUN, EXPORT: logged-in learners only',
-  'AUTH_TOKEN: auto-deleted after expires_at (TTL)',
   'FEEDBACK.user_id: emptied if the user is deleted',
   'USER: 5 failed logins → locked for 15 min',
-  'USER.password_hash empty: Google-only account',
-  'ALGORITHM.guest_access: open without an account (presets only)',
-  'Highlighted rows: added in v2',
+  'camelCase entities: Better Auth collections',
+  'ACCOUNT: one per sign-in method',
+  'SESSION, VERIFICATION: deleted after expiresAt',
+  'TWO_FACTOR → USER: TOTP apps, unused yet',
+  'ALGORITHM.guest_access: open without an account',
+  'Highlighted rows: added in v3',
 ];

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { CheckInbox, CodeForm, ForgotForm } from '../components/auth/AuthSteps'
 import { AuthShell } from '../components/auth/AuthShell'
+import { safeNext } from '../components/auth/formHelpers'
 import { LoginForm } from '../components/auth/LoginForm'
 import { SignupForm } from '../components/auth/SignupForm'
 import { useAuthStore } from '../stores/authStore'
@@ -19,24 +20,21 @@ type Mode = 'login' | 'signup'
 type Step =
   | { kind: 'form' }
   | { kind: 'forgot'; email: string }
-  | { kind: 'code'; challengeToken: string; message: string }
+  | { kind: 'code'; message?: string; sendFirst?: boolean }
   | { kind: 'sent'; email: string }
 
-// Errors the backend's Google callback puts in ?error= (backEnd/Routes/auth.js).
+// Errors Better Auth's Google callback puts in ?error= (backEnd/lib/betterAuth.js), lower-cased.
+// Anything else gets the generic message.
 const GOOGLE_ERRORS: Record<string, string> = {
-  google: 'Google sign-in did not work. Please try again.',
-  google_cancelled: 'Google sign-in was cancelled.',
-  google_unavailable: 'Google sign-in is not available right now. Use your e-mail and password instead.',
-  google_unverified: 'Your Google account has no verified e-mail address.',
-  google_conflict: 'This e-mail is already linked to a different Google account.',
-  suspended: 'This account is suspended.',
-  locked: 'Too many failed attempts. Your account is locked for 15 minutes.',
+  access_denied: 'Google sign-in was cancelled.',
+  account_not_linked:
+    'This e-mail already has an AlgoLens account that is not verified yet. Open the link we e-mailed you (or log in with your password), then use Google.',
+  email_not_found: 'Your Google account has no verified e-mail address.',
+  account_already_linked_to_different_user: 'This Google account is already linked to a different AlgoLens account.',
+  account_suspended: 'This account is suspended.',
+  account_locked: 'Too many failed attempts. Your account is locked for 15 minutes.',
 }
-
-/** Only same site paths, so ?next= can't send the user to another website. */
-function safeNext(next: string | null) {
-  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/'
-}
+const GOOGLE_FAILED = 'Google sign-in did not work. Please try again.'
 
 const COPY: Record<Mode | Exclude<Step['kind'], 'form'>, { title: string; lead: string }> = {
   login: { title: 'Welcome back', lead: 'Log in to pick up where you left off.' },
@@ -53,20 +51,22 @@ export function AuthPage({ mode }: { mode: Mode }) {
   const navigate = useNavigate()
   const next = safeNext(params.get('next'))
 
-  // A Google sign-in that needs two-step login comes back as /login#challenge=…
-  const [step, setStep] = useState<Step>(() => {
-    const challenge = new URLSearchParams(location.hash.slice(1)).get('challenge')
-    return challenge
-      ? { kind: 'code', challengeToken: challenge, message: 'We e-mailed you a 6-digit code.' }
-      : { kind: 'form' }
+  // Google comes back as /login?step=code: the e-mailed code finishes that login too.
+  const [step, setStep] = useState<Step>(() =>
+    params.get('step') === 'code' ? { kind: 'code', sendFirst: true } : { kind: 'form' },
+  )
+  const [notice] = useState(() => {
+    const error = params.get('error')
+    return error ? (GOOGLE_ERRORS[error.toLowerCase()] ?? GOOGLE_FAILED) : undefined
   })
-  const [notice] = useState(() => GOOGLE_ERRORS[params.get('error') ?? ''])
 
-  // Drop ?error= and #challenge= from the address bar once read, so a reload doesn't replay them.
+  // Drop ?error= and ?step= from the address bar once read, so a reload doesn't replay them.
   useEffect(() => {
-    if (params.has('error') || location.hash) {
+    if (params.has('error') || params.has('step')) {
       const rest = new URLSearchParams(params)
       rest.delete('error')
+      rest.delete('error_description')
+      rest.delete('step')
       void navigate({ pathname: location.pathname, search: rest.size ? `?${rest}` : '' }, { replace: true })
     }
     // Only on first render.
@@ -115,13 +115,13 @@ export function AuthPage({ mode }: { mode: Mode }) {
           <LoginForm
             notice={notice}
             onForgot={(email) => setStep({ kind: 'forgot', email })}
-            onChallenge={(challengeToken, message) => setStep({ kind: 'code', challengeToken, message })}
+            onChallenge={(message) => setStep({ kind: 'code', message })}
           />
         ) : (
           <SignupForm onCreated={(email) => setStep({ kind: 'sent', email })} />
         ))}
       {step.kind === 'forgot' && <ForgotForm initialEmail={step.email} />}
-      {step.kind === 'code' && <CodeForm challengeToken={step.challengeToken} message={step.message} />}
+      {step.kind === 'code' && <CodeForm message={step.message} sendFirst={step.sendFirst} />}
       {step.kind === 'sent' && <CheckInbox email={step.email} />}
     </AuthShell>
   )

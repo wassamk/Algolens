@@ -52,7 +52,7 @@ describe('AlgorithmPage access', () => {
   })
 
   it('opens everything for a signed-in user, and hides it again when the session ends', async () => {
-    setSession({ access_token: 'token-1', user: fakeUser })
+    setSession({ user: fakeUser })
     server.on('GET /algorithms/counting-sort', ({ auth }) => (auth ? [...open(false)] : [...accountRequired]))
     renderAt('counting-sort')
     expect(await screen.findByRole('heading', { name: 'Visualiser' })).toBeTruthy()

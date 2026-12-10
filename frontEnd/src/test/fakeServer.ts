@@ -1,31 +1,39 @@
-import { AxiosError, AxiosHeaders, type AxiosAdapter, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
+import { AxiosError, type AxiosAdapter, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
+import { API_URL, hasSession } from '../lib/api'
 
 /*
- * A fake backend for unit tests. It is installed as the axios adapter, so requests
- * still run through the real interceptors (auth header, refresh on 401, error
- * normalisation) but never touch the network.
+ * A fake backend for unit tests. It answers both clients without touching the network:
+ * - the axios client (lib/api.ts), as its adapter, so requests still run through the real
+ *   interceptors (session ended on 401, error normalisation);
+ * - the Better Auth client (lib/authClient.ts), as the global fetch.
+ * Routes are written relative to /api/v1 for both:
  *
  *   const server = fakeServer(api)
- *   server.on('POST /auth/refresh', () => [200, { access_token: 't', user }])
+ *   server.on('POST /auth/sign-in/email', () => [200, { twoFactorRedirect: true }])
  *   server.on('GET /courses', () => 'network')   // simulate a connection failure
+ *
+ * `auth` tells a handler whether the browser would send a session cookie (the client
+ * believes it is signed in), standing in for the HTTP-only cookie.
  */
 
 export type Reply = [status: number, body?: unknown] | 'network'
-type Handler = (req: { config: InternalAxiosRequestConfig; body: unknown; auth: string | null }) => Reply | Promise<Reply>
+type Handler = (req: { body: unknown; auth: boolean; config?: InternalAxiosRequestConfig }) => Reply | Promise<Reply>
 
 export function fakeServer(instance: AxiosInstance) {
   const handlers = new Map<string, Handler>()
-  const calls: { route: string; auth: string | null; body: unknown }[] = []
+  const calls: { route: string; auth: boolean; body: unknown }[] = []
+
+  async function answer(route: string, body: unknown, config?: InternalAxiosRequestConfig) {
+    const auth = hasSession()
+    calls.push({ route, auth, body })
+    const handler = handlers.get(route)
+    return handler ? handler({ config, body, auth }) : ([404, { error: { code: 'NOT_FOUND', message: route } }] as Reply)
+  }
 
   const adapter: AxiosAdapter = async (config) => {
     const route = `${config.method?.toUpperCase()} ${config.url}`
-    const auth = AxiosHeaders.from(config.headers).get('Authorization')
-    const authValue = typeof auth === 'string' ? auth : null
     const body: unknown = typeof config.data === 'string' ? JSON.parse(config.data) : config.data
-    calls.push({ route, auth: authValue, body })
-
-    const handler = handlers.get(route)
-    const reply: Reply = handler ? await handler({ config, body, auth: authValue }) : [404, { error: { code: 'NOT_FOUND', message: route } }]
+    const reply = await answer(route, body, config)
 
     if (reply === 'network') {
       throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
@@ -39,6 +47,21 @@ export function fakeServer(instance: AxiosInstance) {
   }
 
   instance.defaults.adapter = adapter
+
+  // The Better Auth client calls fetch with the full URL.
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init)
+    const url = new URL(request.url)
+    const path = url.pathname.slice(new URL(API_URL).pathname.length)
+    const text = request.method === 'GET' ? '' : await request.text()
+    const reply = await answer(`${request.method} ${path}${url.search}`, text ? JSON.parse(text) : undefined)
+    if (reply === 'network') throw new TypeError('Failed to fetch')
+    const [status, data] = reply
+    return new Response(data === undefined ? null : JSON.stringify(data), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    })
+  })
 
   return {
     on(route: string, handler: Handler) {

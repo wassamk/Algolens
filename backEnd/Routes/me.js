@@ -1,23 +1,27 @@
 import express from 'express';
-import { db } from '../models/index.ts';
 import { requireAuth } from '../middleware/auth.js';
 import {
-    checkPassword, hashPassword, validatePassword, validateFullName, publicUser,
-    revokeAllRefreshTokens, clearRefreshCookie, issueCodeChallenge, verifyCodeChallenge,
+    checkPassword, validateFullName, publicUser, signInMethods, credentialAccount,
+    issueCodeChallenge, verifyCodeChallenge,
 } from '../lib/auth.js';
+import { SESSION_COOKIE } from '../lib/betterAuth.js';
 import { sendCodeEmail } from '../lib/mailer.js';
 import { HttpError, badRequest, forbidden } from '../lib/http.js';
 import { deleteUserData } from '../lib/users.js';
 import activityRouter from './activity.js';
 
+// Sign-in, sign-out, password change (POST /auth/change-password) and resets are Better Auth's
+// (lib/betterAuth.js); this router is the signed-in user's profile and account.
 const router = express.Router();
 router.use(requireAuth);
 
 // /me/bookmarks, /me/feedback, /me/runs, /me/exports, /me/datasets
 router.use(activityRouter);
 
-router.get('/', (req, res) => {
-    res.json({ user: publicUser(req.user) });
+const withMethods = async (user) => publicUser(user, (await signInMethods([user._id])).get(String(user._id)));
+
+router.get('/', async (req, res) => {
+    res.json({ user: await withMethods(req.user) });
 });
 
 // UAM-10: update profile.
@@ -40,63 +44,38 @@ router.patch('/', async (req, res) => {
         }
         req.user.animation_speed = req.body.animation_speed;
     }
-    await req.user.save();
-    res.json({ user: publicUser(req.user) });
-});
-
-// E-mails a confirmation code and returns the challenge the client sends back with it.
-async function sendConfirmation(user, purpose) {
-    const { challenge, code } = await issueCodeChallenge(user._id, purpose);
-    await sendCodeEmail(user, code, purpose);
-    return challenge;
-}
-
-// Checks a code e-mailed by sendConfirmation; it must belong to this user.
-async function confirmCode(req, purpose) {
-    const record = await verifyCodeChallenge(req.body?.challenge_token, req.body?.code, purpose);
-    if (!record || String(record.user_id) !== String(req.user._id)) {
-        throw new HttpError(400, 'INVALID_CODE', 'That code is wrong or has expired.', { code: 'Wrong or expired code' });
-    }
-}
-
-// UAM-10: change password after re-entering the current one.
-// Google-only accounts have no current password; they set one through "Forgot password".
-router.put('/password', async (req, res) => {
-    if (!req.user.password_hash) {
-        throw badRequest('Your account has no password yet. Use "Forgot password" to set one.');
-    }
-    const { current_password, new_password } = req.body ?? {};
-    if (typeof current_password !== 'string' || !(await checkPassword(current_password, req.user.password_hash))) {
-        throw badRequest('Current password is incorrect', { current_password: 'Incorrect password' });
-    }
-    const err = validatePassword(new_password);
-    if (err) throw badRequest('Invalid password', { new_password: err });
-    req.user.password_hash = await hashPassword(new_password);
-    await req.user.save();
-    await revokeAllRefreshTokens(req.user._id);
-    clearRefreshCookie(res);
-    res.json({ message: 'Password changed. Please log in again.' });
+    req.user.updated_at = new Date();
+    const [, methods] = await Promise.all([req.user.save(), signInMethods([req.user._id])]);
+    res.json({ user: publicUser(req.user, methods.get(String(req.user._id))) });
 });
 
 // UAM-11 for accounts without a password (Google-only): e-mail a code to confirm deletion.
 router.post('/delete-code', async (req, res) => {
     if (req.user.role === 'ADMIN') throw forbidden('Administrator accounts cannot be self-deleted');
-    res.json({ challenge_token: await sendConfirmation(req.user, 'DELETE'), message: 'We e-mailed you a 6-digit code.' });
+    const { challenge, code } = await issueCodeChallenge(req.user._id, 'DELETE');
+    try {
+        await sendCodeEmail(req.user, code, 'DELETE');
+    } catch (err) {
+        console.error(`[mail] ${err.message}`);
+        throw new HttpError(503, 'MAIL_FAILED', 'We could not send the e-mail right now. Please try again in a few minutes.');
+    }
+    res.json({ challenge_token: challenge, message: 'We e-mailed you a 6-digit code.' });
 });
 
 // UAM-11: delete own account after re-entering the password, or with an e-mailed code
 // (challenge_token + code from POST /me/delete-code) when the account has no password.
 router.delete('/', async (req, res) => {
     if (req.user.role === 'ADMIN') throw forbidden('Administrator accounts cannot be self-deleted');
-    if (req.user.password_hash) {
-        if (!(await checkPassword(req.body?.password, req.user.password_hash))) {
+    const account = await credentialAccount(req.user._id);
+    if (account?.password) {
+        if (!(await checkPassword(req.body?.password, account.password))) {
             throw badRequest('Password is incorrect', { password: 'Incorrect password' });
         }
-    } else {
-        await confirmCode(req, 'DELETE');
+    } else if (!(await verifyCodeChallenge(req.user._id, 'DELETE', req.body?.challenge_token, req.body?.code))) {
+        throw new HttpError(400, 'INVALID_CODE', 'That code is wrong or has expired.', { code: 'Wrong or expired code' });
     }
     await deleteUserData(req.user._id);
-    clearRefreshCookie(res);
+    res.clearCookie(SESSION_COOKIE, { path: '/' });
     res.status(204).end();
 });
 

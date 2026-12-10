@@ -12,6 +12,11 @@ export function readError(err: unknown): { form?: string; fields: Record<string,
   return { form: 'Something went wrong. Please try again.', fields: {} }
 }
 
+/** Only same site paths, so ?next= can't send the user to another website. */
+export function safeNext(next: string | null) {
+  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/'
+}
+
 /* ---------- Client side checks ----------
  * Each returns an error message, or undefined when the value is fine. They run before
  * any request, so an empty or malformed form never reaches the server. The backend

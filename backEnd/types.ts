@@ -3,7 +3,10 @@ import {algorithmParameterSchema} from './models/AlgorithmParameter.ts'
 import {auditLogSchema} from './models/AuditLog.ts'
 import {topicSchema} from './models/Topic.ts'
 import {userSchema} from './models/User.ts'
-import {authTokenSchema} from './models/AuthToken.ts'
+import {sessionSchema} from './models/Session.ts'
+import {accountSchema} from './models/Account.ts'
+import {verificationSchema} from './models/Verification.ts'
+import {twoFactorSchema} from './models/TwoFactor.ts'
 import {bookmarkSchema} from './models/Bookmark.ts'
 import {courseSchema} from './models/Course.ts'
 import {datasetSchema} from './models/Dataset.ts'
@@ -18,7 +21,10 @@ export type AlgorithmParameter = InferSchemaType<typeof algorithmParameterSchema
 export type AuditLog = InferSchemaType<typeof auditLogSchema>
 export type Topic = InferSchemaType<typeof topicSchema>
 export type User = InferSchemaType<typeof userSchema>
-export type AuthToken = InferSchemaType<typeof authTokenSchema>
+export type Session = InferSchemaType<typeof sessionSchema>
+export type Account = InferSchemaType<typeof accountSchema>
+export type Verification = InferSchemaType<typeof verificationSchema>
+export type TwoFactor = InferSchemaType<typeof twoFactorSchema>
 export type Bookmark = InferSchemaType<typeof bookmarkSchema>
 export type Course = InferSchemaType<typeof courseSchema>
 export type Dataset = InferSchemaType<typeof datasetSchema>

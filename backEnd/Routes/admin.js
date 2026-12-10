@@ -3,7 +3,7 @@ import { db } from '../models/index.ts';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { audit } from '../lib/audit.js';
 import { receiveCsv, createDataset, replaceDatasetFile, removeFile } from '../lib/datasets.js';
-import { revokeAllRefreshTokens, publicUser } from '../lib/auth.js';
+import { endAllSessions, publicUser, signInMethods } from '../lib/auth.js';
 import { badRequest, notFound, conflict, forbidden, assertObjectId, pick, qs, escapeRegex } from '../lib/http.js';
 
 const router = express.Router();
@@ -154,14 +154,16 @@ router.get('/users', async (req, res) => {
     const status = qs(req.query.status);
     if (status) filter.status = status;
     const users = await db.User.find(filter).sort({ created_at: -1 }).limit(200).lean();
+    const methods = await signInMethods(users.map((u) => u._id));
     // lean() skips schema defaults; fill the ones publicUser reads, as a hydrated document would.
-    res.json({ users: users.map((u) => publicUser({ ...USER_DEFAULTS, ...u })) });
+    res.json({ users: users.map((u) => publicUser({ ...USER_DEFAULTS, ...u }, methods.get(String(u._id)))) });
 });
 
 router.get('/users/:id', async (req, res) => {
-    const user = await db.User.findById(assertObjectId(req.params.id));
+    const id = assertObjectId(req.params.id);
+    const [user, methods] = await Promise.all([db.User.findById(id), signInMethods([id])]);
     if (!user) throw notFound('User');
-    res.json({ user: publicUser(user) });
+    res.json({ user: publicUser(user, methods.get(String(id))) });
 });
 
 async function setStatus(req, res, status) {
@@ -169,12 +171,15 @@ async function setStatus(req, res, status) {
     if (!user) throw notFound('User');
     if (user.role === 'ADMIN') throw forbidden('Administrators cannot suspend or reactivate other administrators');
     user.status = status;
+    user.updated_at = new Date();
     await user.save();
-    await Promise.all([
-        status === 'SUSPENDED' ? revokeAllRefreshTokens(user._id) : null,
+    // A suspension ends every session of the user: their next request answers 401.
+    const [, , methods] = await Promise.all([
+        status === 'SUSPENDED' ? endAllSessions(user._id) : null,
         audit(req, status === 'SUSPENDED' ? 'SUSPEND' : 'ACTIVATE', 'USER', user._id),
+        signInMethods([user._id]),
     ]);
-    res.json({ user: publicUser(user) });
+    res.json({ user: publicUser(user, methods.get(String(user._id))) });
 }
 
 router.post('/users/:id/suspend', (req, res) => setStatus(req, res, 'SUSPENDED'));

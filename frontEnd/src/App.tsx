@@ -4,7 +4,6 @@ import { RouterProvider } from 'react-router/dom'
 import { RequireAuth } from './components/auth/RequireAuth'
 import { SiteLayout } from './components/layout/SiteLayout'
 import { AlgorithmPage } from './pages/AlgorithmPage'
-import { AuthCallbackPage } from './pages/AuthCallbackPage'
 import { AuthPage } from './pages/AuthPage'
 import { HomePage } from './pages/HomePage'
 import { NotFoundPage } from './pages/NotFoundPage'
@@ -21,7 +20,6 @@ const router = createBrowserRouter([
   // Auth pages stand alone: just the card, no site header or footer.
   { path: '/login', element: <AuthPage key="login" mode="login" /> },
   { path: '/signup', element: <AuthPage key="signup" mode="signup" /> },
-  { path: '/auth/callback', element: <AuthCallbackPage /> },
   // Targets of the links in the verification and reset e-mails (backEnd/lib/mailer.js).
   { path: '/verify-email', element: <VerifyEmailPage /> },
   { path: '/reset-password', element: <ResetPasswordPage /> },

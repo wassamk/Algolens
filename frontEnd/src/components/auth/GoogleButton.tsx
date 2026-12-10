@@ -1,12 +1,32 @@
-import { googleLoginUrl } from '../../lib/auth'
+import { useState } from 'react'
+import toast from 'react-hot-toast'
+import { useSearchParams } from 'react-router'
+import { signInWithGoogle } from '../../lib/auth'
+import { readError, safeNext } from './formHelpers'
 
 /**
- * Google sign-in is a full page redirect through the backend (backEnd/lib/google.js),
- * so this is a plain link, not a button. The same link signs in or creates an account.
+ * Google sign-in (Better Auth): the browser leaves for Google and comes back to the login page,
+ * which asks for the e-mailed code (two-step login applies to Google too). The same button
+ * signs in or creates an account.
  */
 export function GoogleButton({ label = 'Continue with Google' }: { label?: string }) {
+  const [params] = useSearchParams()
+  const [busy, setBusy] = useState(false)
+
+  async function start() {
+    setBusy(true)
+    try {
+      await signInWithGoogle(safeNext(params.get('next')))
+      // The page is navigating away to Google; keep the spinner until it does.
+    } catch (err) {
+      toast.error(readError(err).form ?? 'Google sign-in did not work. Please try again.')
+      setBusy(false)
+    }
+  }
+
   return (
-    <a href={googleLoginUrl()} className="btn btn-line w-full">
+    <button type="button" className="btn btn-line w-full" onClick={() => void start()} disabled={busy} aria-busy={busy}>
+      {busy && <span className="loading loading-spinner loading-sm" aria-hidden="true" />}
       {/* Google's mark keeps its own brand colours in both themes. */}
       <svg viewBox="0 0 24 24" className="size-4" aria-hidden="true">
         <path
@@ -27,6 +47,6 @@ export function GoogleButton({ label = 'Continue with Google' }: { label?: strin
         />
       </svg>
       {label}
-    </a>
+    </button>
   )
 }

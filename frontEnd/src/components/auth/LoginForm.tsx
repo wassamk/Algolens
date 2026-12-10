@@ -5,16 +5,16 @@ import { checkEmail, checkPasswordPresent, collectErrors, readError } from './fo
 import { GoogleButton } from './GoogleButton'
 
 type Props = {
-  /** Called when the account has two-step login on (UAM-6): the form asks for the e-mailed code next. */
-  onChallenge: (challengeToken: string, message: string) => void
+  /** Called once the password is right (UAM-6): two-step login asks for the e-mailed code next. */
+  onChallenge: (message: string) => void
   onForgot: (email: string) => void
   /** A message carried in from elsewhere, e.g. a failed Google sign-in. */
   notice?: string
 }
 
 /**
- * E-mail and password login (UAM-6, UAM-7). A successful login updates the auth store,
- * and the page redirects once the store says "authenticated".
+ * E-mail and password login (UAM-6, UAM-7). A right password leads to the e-mailed code
+ * (CodeForm); the page redirects once the store says "authenticated".
  */
 export function LoginForm({ onChallenge, onForgot, notice }: Props) {
   const login = useAuthStore((s) => s.login)
@@ -34,7 +34,7 @@ export function LoginForm({ onChallenge, onForgot, notice }: Props) {
     setBusy(true)
     try {
       const result = await login(email.trim(), password)
-      if (result.kind === 'two_factor') onChallenge(result.challengeToken, result.message)
+      onChallenge(result.message)
     } catch (err) {
       const { form, fields } = readError(err)
       setFormError(form)

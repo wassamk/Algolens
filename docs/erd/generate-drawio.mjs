@@ -1,4 +1,4 @@
-// Generates AlgoLens-ERD-v2.drawio from erd-data.js (the same data as the PDF page).
+// Generates AlgoLens-ERD-v3.drawio from erd-data.js (the same data as the PDF page).
 // usage (from docs/erd): node generate-drawio.mjs
 // Open the result at https://app.diagrams.net (File > Open from > Device) or in draw.io desktop.
 
@@ -147,7 +147,7 @@ vertex('legend_notes', NOTES.map(esc).join('<br>'), {
 
 // --- Write ---------------------------------------------------------------------
 const xml = `<mxfile host="AlgoLens generate-drawio.mjs" type="device">
-  <diagram id="algolens-erd-v2" name="AlgoLens ERD v2">
+  <diagram id="algolens-erd-v3" name="AlgoLens ERD v3">
     <mxGraphModel dx="1320" dy="980" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1320" pageHeight="980" math="0" shadow="0">
       <root>
         <mxCell id="0"/>
@@ -158,6 +158,6 @@ const xml = `<mxfile host="AlgoLens generate-drawio.mjs" type="device">
   </diagram>
 </mxfile>
 `
-const out = path.join(here, 'AlgoLens-ERD-v2.drawio')
+const out = path.join(here, 'AlgoLens-ERD-v3.drawio')
 fs.writeFileSync(out, xml, 'utf8')
 console.log(`wrote ${path.basename(out)}: ${Object.keys(ENTITIES).length} tables, ${LINKS.length} relationships, ${cells.length} cells`)

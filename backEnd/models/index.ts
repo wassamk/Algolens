@@ -6,7 +6,10 @@ import {AlgorithmParameter} from './AlgorithmParameter.ts'
 import {AuditLog} from './AuditLog.ts'
 import {Topic} from './Topic.ts'
 import {User} from './User.ts'
-import {AuthToken} from './AuthToken.ts'
+import {Session} from './Session.ts'
+import {Account} from './Account.ts'
+import {Verification} from './Verification.ts'
+import {TwoFactor} from './TwoFactor.ts'
 import {Bookmark} from './Bookmark.ts'
 import {Course} from './Course.ts'
 import {Dataset} from './Dataset.ts'
@@ -21,7 +24,10 @@ import type {
     AuditLog as AuditLogType,
     Topic as TopicType,
     User as UserType,
-    AuthToken as AuthTokenType,
+    Session as SessionType,
+    Account as AccountType,
+    Verification as VerificationType,
+    TwoFactor as TwoFactorType,
     Bookmark as BookmarkType,
     Course as CourseType,
     Dataset as DatasetType,
@@ -60,7 +66,10 @@ export const db = {
     AuditLog,
     Topic,
     User,
-    AuthToken,
+    Session,
+    Account,
+    Verification,
+    TwoFactor,
     Bookmark,
     Course,
     Dataset,
@@ -74,7 +83,10 @@ export const db = {
     AuditLog: Model<AuditLogType>,
     Topic: Model<TopicType>,
     User: Model<UserType>,
-    AuthToken: Model<AuthTokenType>,
+    Session: Model<SessionType>,
+    Account: Model<AccountType>,
+    Verification: Model<VerificationType>,
+    TwoFactor: Model<TwoFactorType>,
     Bookmark: Model<BookmarkType>,
     Course: Model<CourseType>,
     Dataset: Model<DatasetType>,

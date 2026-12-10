@@ -1,41 +1,58 @@
+import mongoose from 'mongoose';
+import { fromNodeHeaders } from 'better-auth/node';
 import { db } from '../models/index.ts';
-import { verifyAccessToken, isSessionActive } from '../lib/auth.js';
+import { auth, SESSION_COOKIE } from '../lib/betterAuth.js';
 import { unauthorized, forbidden } from '../lib/http.js';
 
-async function loadUser(req) {
-    const header = req.get('authorization') || '';
-    const [scheme, token] = header.split(' ');
-    if (scheme !== 'Bearer' || !token) return null;
-    let payload;
-    try {
-        payload = verifyAccessToken(token);
-    } catch {
-        throw unauthorized('Invalid or expired access token');
-    }
-    // The session must still exist: after a logout (in any tab), a password change or a
-    // suspension, its access tokens stop working at once. The client then tries a refresh,
-    // which fails too, and signs the user out.
-    // Tokens without a sid are refused before any query (as before). Otherwise the session check
-    // and the user lookup run in parallel: one round trip instead of two, same order of checks.
-    if (typeof payload.sid !== 'string' || !payload.sid) throw unauthorized('Your session has ended');
-    const [active, user] = await Promise.all([
-        isSessionActive(payload.sid, payload.sub),
-        db.User.findById(payload.sub),      // hydrated: routes call req.user.save()
-    ]);
-    if (!active) throw unauthorized('Your session has ended');
-    if (!user) throw unauthorized('Account no longer exists');
+/*
+ * Who is calling: the Better Auth session cookie, checked against the `sessions` collection on
+ * every request (one query: the session joined with its user). A logout in any tab, a password
+ * reset or a suspension deletes the session row, so the next request answers 401.
+ */
+
+// Better Auth returns the user with its own field names; rebuild the stored document so routes
+// get a Mongoose document they can change and save() without a second query.
+function toUserDocument(user) {
+    const { id, name, emailVerified, createdAt, updatedAt, twoFactorEnabled, ...rest } = user;
+    return db.User.hydrate({
+        ...rest,
+        _id: new mongoose.Types.ObjectId(id),
+        full_name: name,
+        is_verified: emailVerified,
+        two_factor_enabled: twoFactorEnabled,
+        created_at: createdAt,
+        updated_at: updatedAt,
+    });
+}
+
+const hasSessionCookie = (req) =>
+    typeof req.headers.cookie === 'string' && req.headers.cookie.includes(`${SESSION_COOKIE}=`);
+
+async function loadUser(req, res) {
+    if (!hasSessionCookie(req)) return null;     // guests: no query
+    const { headers, response } = await auth.api.getSession({
+        headers: fromNodeHeaders(req.headers),
+        returnHeaders: true,
+    });
+    // Better Auth extends a session once a day, and clears the cookie of an ended one.
+    for (const cookie of headers?.getSetCookie?.() ?? []) res.append('Set-Cookie', cookie);
+    // The cookie names a session that no longer exists (logout elsewhere, password reset,
+    // suspension, expiry). Its cookie is cleared above; the client becomes a guest.
+    if (!response) throw unauthorized('Your session has ended');
+    const user = toUserDocument(response.user);
     if (user.status === 'SUSPENDED') throw forbidden('Account is suspended');
+    req.authSession = response.session;
     return user;
 }
 
-// Sets req.user if a valid token is present; guests continue as req.user = null.
+// Sets req.user if a valid session is present; guests continue as req.user = null.
 export async function optionalAuth(req, res, next) {
-    req.user = await loadUser(req);
+    req.user = await loadUser(req, res);
     next();
 }
 
 export async function requireAuth(req, res, next) {
-    req.user = await loadUser(req);
+    req.user = await loadUser(req, res);
     if (!req.user) throw unauthorized();
     next();
 }

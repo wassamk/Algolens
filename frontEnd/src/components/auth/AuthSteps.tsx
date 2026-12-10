@@ -1,6 +1,6 @@
 import { MailCheck } from 'lucide-react'
-import { useState, type SubmitEvent } from 'react'
-import { forgotPassword, resendTwoFactor, resendVerification } from '../../lib/auth'
+import { useEffect, useRef, useState, type SubmitEvent } from 'react'
+import { forgotPassword, resendVerification, sendLoginCode } from '../../lib/auth'
 import { useAuthStore } from '../../stores/authStore'
 import { Field, FormAlert, SubmitButton } from './fields'
 import { checkEmail, collectErrors, readError } from './formHelpers'
@@ -51,38 +51,63 @@ export function ForgotForm({ initialEmail }: { initialEmail: string }) {
   )
 }
 
-/** Second step of a two-step login: the 6-digit code from the e-mail. */
-export function CodeForm({ challengeToken, message }: { challengeToken: string; message: string }) {
+/**
+ * Second step of a two-step login: the 6-digit code from the e-mail. After a password login the
+ * code is already on its way; after Google (`sendFirst`) this step sends it. The login attempt
+ * itself is an HTTP-only cookie, so nothing but the code is passed around.
+ */
+export function CodeForm({ message, sendFirst = false }: { message?: string; sendFirst?: boolean }) {
   const verify = useAuthStore((s) => s.verifyTwoFactor)
+  const [first, setFirst] = useState<{ info?: string; error?: string }>({ info: message })
+  // React StrictMode runs effects twice in development; send one code, not two.
+  const sent = useRef(false)
+
+  useEffect(() => {
+    if (!sendFirst || sent.current) return
+    sent.current = true
+    sendLoginCode().then(
+      (info) => setFirst({ info }),
+      (err: unknown) => setFirst({ error: readError(err).form }),
+    )
+  }, [sendFirst])
+
+  if (sendFirst && !first.info && !first.error) {
+    return (
+      <p role="status" className="flex items-center gap-3 text-small text-muted">
+        <span className="loading loading-spinner loading-sm" aria-hidden="true" />
+        Sending your code…
+      </p>
+    )
+  }
+
   return (
     <CodeEntry
-      challengeToken={challengeToken}
-      message={message}
+      message={first.info}
+      initialError={first.error}
       label="Login code"
       submitLabel="Verify and log in"
       onVerify={verify}
-      onResend={resendTwoFactor}
+      onResend={sendLoginCode}
     />
   )
 }
 
 type CodeEntryProps = {
-  challengeToken: string
-  message: string
+  message?: string
+  initialError?: string
   label: string
   submitLabel: string
   /** Rejects with the server's error when the code is wrong. */
-  onVerify: (challengeToken: string, code: string) => Promise<unknown>
-  /** Sends a new code; the old challenge stops working, so the new token is used from then on. */
-  onResend: (challengeToken: string) => Promise<{ challengeToken: string; message: string }>
+  onVerify: (code: string) => Promise<unknown>
+  /** Sends a new code (the previous one stops working) and resolves with a note for the user. */
+  onResend: () => Promise<string>
 }
 
 /** Any "confirm with the code we e-mailed you" step (the login code now; deleting a Google-only account later). */
-export function CodeEntry({ challengeToken, message, label, submitLabel, onVerify, onResend }: CodeEntryProps) {
-  const [token, setToken] = useState(challengeToken)
+export function CodeEntry({ message, initialError, label, submitLabel, onVerify, onResend }: CodeEntryProps) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
+  const [error, setError] = useState(initialError)
   const [info, setInfo] = useState(message)
 
   async function submit(e: SubmitEvent<HTMLFormElement>) {
@@ -91,7 +116,7 @@ export function CodeEntry({ challengeToken, message, label, submitLabel, onVerif
     setError(undefined)
     setBusy(true)
     try {
-      await onVerify(token, code)
+      await onVerify(code)
     } catch (err) {
       const { form, fields } = readError(err)
       setError(fields.code ?? form)
@@ -104,9 +129,7 @@ export function CodeEntry({ challengeToken, message, label, submitLabel, onVerif
   async function resend() {
     setError(undefined)
     try {
-      const next = await onResend(token)
-      setToken(next.challengeToken)
-      setInfo(next.message)
+      setInfo(await onResend())
       setCode('')
     } catch (err) {
       setError(readError(err).form)

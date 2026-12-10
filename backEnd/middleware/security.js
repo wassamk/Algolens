@@ -50,3 +50,30 @@ export const resetRequestLimiter = rateLimit({
     keyGenerator: accountAndIp,
     handler: tooMany,
 });
+
+// The login code steps carry no e-mail: key them on the challenge cookie (one per login attempt)
+// and the IP, so people behind one address (a campus network) don't use up each other's tries.
+// Wrong codes are also capped per challenge by Better Auth (5, lib/betterAuth.js).
+const challengeAndIp = (req) => `${ipKeyGenerator(req.ip)}|${req.cookies?.['algolens.two_factor'] ?? ''}`;
+
+// Wrong login codes: 5 failed tries per challenge and IP per 15 minutes.
+export const codeLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    skipSuccessfulRequests: true,
+    requestWasSuccessful: (req, res) => res.statusCode !== 400 && res.statusCode !== 401,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: challengeAndIp,
+    handler: tooMany,
+});
+
+// Sending a login code (first code and "send a new code"): 5 per challenge and IP per 15 minutes.
+export const codeSendLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: challengeAndIp,
+    handler: tooMany,
+});
